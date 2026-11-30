@@ -72,17 +72,8 @@ Open `index.html?selftest`. Results appear at the bottom of the page. The checks
 - Problem pages: tuner moves between pages, capture, Problem 7 check, Problem 8 table, save/restore round trip.
 - The full PDF builds.
 
-## Publishing on claude.ai
+## Publishing (GitHub Pages)
 
-The same `index.html` runs as a claude.ai artifact. That viewer adds its own `<html>`/`<head>`/`<body>` wrapper
-and blocks KaTeX's stylesheet, so publish a copy with those lines removed:
-
-```sh
-sed -e '/^<!DOCTYPE html>$/d' -e '/^<html lang="en">$/d' -e '/^<head>$/d' -e '/^<\/head>$/d' \
-    -e '/^<body>$/d' -e '/^<\/body>$/d' -e '/^<\/html>$/d' -e '/^<meta charset="utf-8">$/d' \
-    -e '/^<meta name="viewport"/d' -e '/id="katexCss">$/d' index.html > oh-b-rudder.html
-```
-
-Without the stylesheet the math renders as MathML. Publish with the `downloads` capability: EXPORT PDF uses it
-to hand the PDF to the viewer, since artifact pages can't start downloads themselves. Opened as a plain file, the
-page downloads the PDF directly.
+The repo is served with GitHub Pages, so the app is at `https://chris-guillen.github.io/USV-sim/webapp/`.
+Students fill it out there, press EXPORT PDF, and send the PDF to the graders themselves. Their answers are
+saved only in their own browser.
