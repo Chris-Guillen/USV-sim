@@ -23,4 +23,10 @@ p.Iz        = p.m*(p.L^2 + p.B^2)/12;  % yaw inertia, uniform box [kg*m^2]
 p.K_yaw     = 1.5;                      % Nomoto gain [1/s]
 p.T_yaw     = 1.5;                      % Nomoto time constant [s]
 p.delta_max = deg2rad(30);              % steering limit [rad]
+p.delta_rate = deg2rad(10);             % steering rate limit [rad/s] (ASSUMED, check vs GARC steering)
+
+%% Estimated: sway (sideways) model for the 3-DOF planar model   m*v' = -d_v*v + Y_delta*delta + F_y
+% ASSUMED values, check: no published sway data for GARC.
+p.draft   = 0.4;                                  % hull draft [m] (assumed)
+p.d_v     = 1025*1.0*(p.L*p.draft)*0.5;           % sway drag [N*s/m]: rho*Cd*A_side*v_ref, Cd = 1, v_ref = 0.5 m/s (~980)
 end
