@@ -20,9 +20,20 @@ fprintf('m = %.0f kg, d = %.1f N*s/m, K = %.2f 1/s, T = %.2f s\n', ...
         p.m, p.d, p.K_yaw, p.T_yaw);
 
 %% 1. Equations of motion
-% TODO: write your free-body diagrams (paper/tablet is fine) and the two
-% ODEs here as comments: one for surge (thrust F -> position x), one for
-% yaw (rudder delta -> heading psi).
+% Free-body diagrams: see figures/ (surge = side view, yaw = top view).
+%
+% SURGE (thrust F -> position x). Newton's 2nd law, forward positive:
+%   m*x'' = F - d*x'      ->   m*x'' + d*x' = F
+%   m  = mass [kg], d = linear drag coefficient [N*s/m]
+%   F  = thrust [N], x = position [m], x' = velocity [m/s]
+%   Drag opposes motion and is assumed linear in speed.
+%
+% YAW (rudder delta -> heading psi). Rotational Newton's 2nd law:
+%   Iz*r' = N_delta*delta - N_r*r,   with r = psi' (turn rate [rad/s])
+%   Divide by N_r:  T*r' + r = K*delta   (first-order Nomoto model)
+%   T = Iz/N_r [s] (time constant), K = N_delta/N_r [1/s] (gain)
+%   delta = rudder angle [rad], psi = heading [rad]
+%   Damping moment N_r*r always opposes the turn rate.
 
 %% 2. Transfer functions
 % TODO: Laplace-transform each ODE (zero initial conditions) and type the
