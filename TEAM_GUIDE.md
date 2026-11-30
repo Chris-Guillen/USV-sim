@@ -6,13 +6,11 @@ with clear plots (axis labels with units, legends, titles) and your own write-up
 The course does not allow AI tools to write the report, so the code and plots
 here are tools; the explanations in the report have to be yours.
 
-All sections use `shared/params.m`. Start each script with:
-
-```matlab
-addpath(fullfile(fileparts(mfilename('fullpath')), '..', 'shared'));
-if exist('OCTAVE_VERSION','builtin'), pkg load control; end
-p = params();
-```
+Each of you has a **starter script** in your folder (`laya/laya_open_loop.m`,
+`andy/andy_heading.m`, `isaac/isaac_pid.m`). The setup is done: it loads
+the shared parameters, makes a `figures/` folder, and lays out the sections
+below as TODOs. The analysis, gain choices and explanations are yours.
+Save plots with `save_fig(gcf, figdir, 'NN_name')` so everyone's figures match.
 
 ## Laya: equations of motion and open-loop plants (`laya/`)
 
