@@ -8,7 +8,7 @@ uncrewed surface vessel, plus an interactive MATLAB simulator.
 
 ```matlab
 cd sim
-boat_sim          % interactive slider simulator
+boat_sim          % interactive slider simulator (menu: Surge or Lateral mode)
 ```
 
 ```matlab
@@ -22,12 +22,12 @@ Octave needs the control package for the analysis scripts: `pkg install -forge c
 
 | Folder | Owner | Contents |
 | --- | --- | --- |
-| `shared/` | everyone | `params.m` (the ONE source of numbers), helper functions |
+| `shared/` | Chris | `params.m` (the ONE source of numbers), `setup_section.m`, `save_fig.m`, `step_metrics.m` |
 | `laya/` | Laya | Equations of motion, open-loop transfer functions, parameter estimation |
 | `chris/` | Chris | State-space model, Bode / margins, P vs PD position control |
 | `andy/` | Andy | Heading block diagrams, disturbance and sensor-filter analysis |
 | `isaac/` | Isaac | PI / PID position design, integral action, K_I stability range |
-| `sim/` | Chris, Isaac | `boat_sim.m` interactive simulator |
+| `sim/` | Chris | `boat_sim.m` interactive simulator: surge (engine) and lateral (rudder) modes |
 
 ## Rules for the repo
 
