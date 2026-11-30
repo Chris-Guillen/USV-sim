@@ -235,3 +235,104 @@ plot(t, xlin_big(:,1), 'b', t, x_nl_big(:,1), 'c--', 'LineWidth', 1.4); grid on;
 xlabel('Time [s]'); ylabel('Cross-track y [m]'); title(sprintf('%d deg kick: linear model drifts', kick_big));
 legend('linear model', 'sin(\psi) + rudder limit', 'Location', 'northeast');
 print(fullfile(figdir, '08_lateral_linear_check.png'), '-dpng', '-r150');
+
+%% 8. Actuator limits: rudder saturation AND rudder rate limit
+% WHY: the linear design assumes the rudder can jump to any angle
+% instantly. The real rudder (a) stops at +/- delta_max = 30 deg
+% (SATURATION) and (b) can only swing so fast, delta_rate deg/s
+% (RATE LIMIT; 10 deg/s is an assumption in params.m, check it).
+% Neither is linear, so we keep the linear model as the DESIGN tool and
+% check the limits in simulation, exactly like boat_sim.m does for thrust.
+%
+% Actuator model used below (rudder angle delta is now a 4th state):
+%   1. controller asks for     delta_cmd = -Kfb*[y; psi; r]
+%   2. saturation clips it:    delta_sat = clip(delta_cmd, +/-delta_max)
+%   3. the rudder servo chases delta_sat quickly (time constant tau_s), but
+%      its speed is clipped:  delta' = clip((delta_sat - delta)/tau_s, +/-delta_rate)
+% No anti-windup is needed: this controller has no integrator to wind up.
+%
+% Integration: plain forward Euler with a small step (dt = 5 ms). The boat
+% dynamics are ~1 s, so this is accurate and easy to read line by line.
+tau_s = 0.05;                              % servo time constant [s]
+dt    = 0.005;  tE = (0:dt:60)';
+clipv = @(v, lim) max(-lim, min(lim, v));
+
+% Three versions of the same controller:
+%   'none'  : no limits, sin(psi) ~ psi        -> the linear design prediction
+%   'sat'   : +/-30 deg limit only, true sin(psi)
+%   'both'  : +/-30 deg limit + rate limit, true sin(psi)
+cases  = {'none', 'sat', 'both'};
+labels = {'no limits (linear design)', 'saturation only', 'saturation + rate limit'};
+
+% Scenario where the limits matter: a big left/right upset, the boat is
+% knocked 20 deg off heading AND 10 m right of the line. The controller
+% initially asks for more than 30 deg of rudder.
+% (For the small 5 deg kick of section 5 the rudder only needs 6 deg, so
+% the limits barely change anything; printed below as a check.)
+scen = {[10; deg2rad(20); 0], 'big upset (10 m, 20 deg)'; ...
+        x0R,                  'small kick (5 deg)'};
+
+res = struct();
+for j = 1:size(scen, 1)
+  for c = 1:numel(cases)
+    x = scen{j,1};  delta = 0;               % rudder starts centred
+    X = zeros(numel(tE), 4);
+    for k = 1:numel(tE)
+      dcmd = -Kfb*x;
+      switch cases{c}
+        case 'none'                          % ideal rudder, linear kinematics
+          delta = dcmd;  ydot = U*x(2);
+        case 'sat'                           % clip angle, rudder moves instantly
+          delta = clipv(dcmd, p.delta_max);  ydot = U*sin(x(2));
+        case 'both'                          % clip angle, then clip speed
+          dsat  = clipv(dcmd, p.delta_max);
+          delta = delta + dt*clipv((dsat - delta)/tau_s, p.delta_rate);
+          ydot  = U*sin(x(2));
+      end
+      X(k,:) = [x' delta];
+      xdot = [ydot; x(3); (-x(3) + Kn*delta)/Tn];
+      x = x + dt*xdot;
+    end
+    res(j,c).X = X;
+    % Metrics: peak |y| after the start, and time to get back within 0.5 m
+    out = find(abs(X(:,1)) > 0.5, 1, 'last');
+    if isempty(out), ts = 0; elseif out == numel(tE), ts = Inf; else, ts = tE(out+1); end
+    res(j,c).peak_y  = max(abs(X(:,1)));
+    res(j,c).t_back  = ts;
+    res(j,c).peak_d  = rad2deg(max(abs(X(:,4))));
+    res(j,c).peak_psi= rad2deg(max(abs(X(:,2))));
+  end
+end
+
+for j = 1:size(scen, 1)
+  fprintf('Actuator limits, %s:\n', scen{j,2});
+  fprintf('  %-28s %10s %12s %12s %14s\n', '', 'peak|y| m', 'peak|psi| deg', 'peak|delta| deg', 'within 0.5 m by');
+  for c = 1:numel(cases)
+    r_ = res(j,c);
+    fprintf('  %-28s %10.2f %12.1f %12.1f %12.1f s\n', labels{c}, r_.peak_y, r_.peak_psi, r_.peak_d, r_.t_back);
+  end
+end
+fprintf('\n');
+
+% Reading the table: saturation alone barely matters here (the rudder is
+% only pinned at 30 deg for a split second). The RATE limit matters more:
+% the rudder lags the command, so the boat overshoots further. If that is a
+% problem, slow the poles in section 4 (smaller wn) so the controller asks
+% for gentler rudder motion.
+
+% Plot the big-upset scenario: y, heading, rudder for all three versions.
+cols = {'k--', 'b', 'r'};
+figure('Name', 'Actuator limits', 'Position', [100 100 1000 380]);
+for c = 1:numel(cases)
+  X = res(1,c).X;
+  subplot(1,3,1); plot(tE, X(:,1), cols{c}, 'LineWidth', 1.4); hold on;
+  subplot(1,3,2); plot(tE, rad2deg(X(:,2)), cols{c}, 'LineWidth', 1.4); hold on;
+  subplot(1,3,3); plot(tE, rad2deg(X(:,4)), cols{c}, 'LineWidth', 1.4); hold on;
+end
+subplot(1,3,1); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Cross-track y [m]');
+title(scen{1,2}); legend(labels, 'Location', 'northeast');
+subplot(1,3,2); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Heading \psi [deg]'); title('Heading error');
+subplot(1,3,3); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Rudder \delta [deg]');
+plot([0 30],  rad2deg(p.delta_max)*[1 1], 'k:', [0 30], -rad2deg(p.delta_max)*[1 1], 'k:');
+title(sprintf('Rudder (limit \\pm%.0f deg, %.0f deg/s)', rad2deg(p.delta_max), rad2deg(p.delta_rate)));
+print(fullfile(figdir, '09_lateral_actuator_limits.png'), '-dpng', '-r150');

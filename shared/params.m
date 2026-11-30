@@ -23,4 +23,5 @@ p.Iz        = p.m*(p.L^2 + p.B^2)/12;  % yaw inertia, uniform box [kg*m^2]
 p.K_yaw     = 1.5;                      % Nomoto gain [1/s]
 p.T_yaw     = 1.5;                      % Nomoto time constant [s]
 p.delta_max = deg2rad(30);              % steering limit [rad]
+p.delta_rate = deg2rad(10);             % steering rate limit [rad/s] (ASSUMED, check vs GARC steering)
 end
