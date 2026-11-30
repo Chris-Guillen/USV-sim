@@ -10,7 +10,13 @@
 
 clear; close all; clc;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'shared'));          % params.m, step_metrics.m
+shared_dir = fullfile(here, '..', 'shared');
+if ~exist(fullfile(shared_dir, 'params.m'), 'file')
+  error('USVsim:missingShared', ['Cannot find the shared folder at\n  %s\n' ...
+        'This script needs the whole repo, not just this file. On GitHub choose ' ...
+        'Code > Download ZIP, unzip it, and run from inside its folders.'], shared_dir);
+end
+addpath(shared_dir);
 if exist('OCTAVE_VERSION', 'builtin'), pkg load control; end
 figdir = fullfile(here, 'figures');
 if ~exist(figdir, 'dir'), mkdir(figdir); end
