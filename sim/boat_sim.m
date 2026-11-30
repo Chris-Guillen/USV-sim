@@ -2,7 +2,8 @@ function boat_sim()
 %BOAT_SIM  Interactive position-control simulator for the GARC USV.
 %   Run:  boat_sim
 %   Move the sliders and every plot re-simulates immediately. Press "Play"
-%   to animate the boat from above, or "Save GIF" to export the animation
+%   to animate the boat from above (press again to stop; moving a slider
+%   also stops it and resets the view to t = 0), or "Save GIF" to export the animation
 %   (for the portfolio page).
 %
 %   HOW IT WORKS (the design, in order):
@@ -64,8 +65,8 @@ for k = 1:size(S, 1)
             'Position', [0.68 y 0.29 0.022], 'Min', S{k,3}, 'Max', S{k,4}, ...
             'Value', S{k,5}, 'Callback', @(~,~) update(fig));
 end
-uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Play', ...
-          'Position', [0.68 0.04 0.09 0.045], 'Callback', @(~,~) animate(fig, ''));
+h.play = uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Play', ...
+          'Position', [0.68 0.04 0.09 0.045], 'Callback', @(~,~) play_pressed(fig));
 uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Save GIF', ...
           'Position', [0.78 0.04 0.09 0.045], ...
           'Callback', @(~,~) animate(fig, fullfile(here, 'boat_sim.gif')));
@@ -73,6 +74,7 @@ uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Reset', 
           'Position', [0.88 0.04 0.09 0.045], 'Callback', @(~,~) reset_sliders(fig));
 
 data.S = S; data.h = h; data.ax = ax; data.p = p;
+data.play_id = 0;   % bumped to cancel a running animation (see animate)
 set(fig, 'UserData', data);
 update(fig);
 end
@@ -126,6 +128,7 @@ end
 
 % =========================================================================
 function update(fig)
+stop_playback(fig);            % new physics: cancel any animation and restart at t = 0
 data = get(fig, 'UserData');
 v = read_sliders(fig);
 sim = simulate(v, true);       % real boat (thrust limited)
@@ -186,25 +189,58 @@ xlabel(a, 'x [m]   (orange buoy = target)');
 end
 
 % =========================================================================
-function animate(fig, gif_file)
-% Play the stored simulation. With gif_file set, also write each frame.
+function play_pressed(fig)
+% The Play button doubles as Stop while an animation is running.
 data = get(fig, 'UserData');
+if strcmp(get(data.h.play, 'String'), 'Stop')
+  stop_playback(fig);
+else
+  animate(fig, '');
+end
+end
+
+function stop_playback(fig)
+% Cancel a running animation. MATLAB runs slider and button callbacks
+% in the middle of the animation loop (at drawnow/pause), so the loop
+% checks this counter every frame and quits when it has changed.
+data = get(fig, 'UserData');
+data.play_id = data.play_id + 1;
+set(fig, 'UserData', data);
+set(data.h.play, 'String', 'Play');
+end
+
+function animate(fig, gif_file)
+% Play the stored simulation from t = 0. With gif_file set, also write
+% each frame. Pressing Play again, Stop, or moving any slider cancels it.
+stop_playback(fig);                  % only one animation at a time
+data = get(fig, 'UserData');
+my_id = data.play_id;
+if isempty(gif_file), set(data.h.play, 'String', 'Stop'); end
 idx = 1:10:numel(data.sim.t);        % every 0.2 s of sim time
 for j = 1:numel(idx)
   if ~ishandle(fig), return; end
+  data = get(fig, 'UserData');
+  if data.play_id ~= my_id, return; end   % cancelled: a newer action owns the view
   draw_top(fig, idx(j));
   drawnow;
   if isempty(gif_file)
     pause(0.03);
   else
     frame = getframe(fig);
-    [im, map] = rgb2ind(frame.cdata, 128);
-    if j == 1
-      imwrite(im, map, gif_file, 'gif', 'LoopCount', Inf, 'DelayTime', 0.05);
+    if exist('OCTAVE_VERSION', 'builtin')
+      % Octave's rgb2ind has no colour-count option; its imwrite takes RGB.
+      args = {frame.cdata};
     else
-      imwrite(im, map, gif_file, 'gif', 'WriteMode', 'append', 'DelayTime', 0.05);
+      [im, map] = rgb2ind(frame.cdata, 128);   % MATLAB: GIF needs indexed colour
+      args = {im, map};
+    end
+    if j == 1
+      imwrite(args{:}, gif_file, 'gif', 'LoopCount', Inf, 'DelayTime', 0.05);
+    else
+      imwrite(args{:}, gif_file, 'gif', 'WriteMode', 'append', 'DelayTime', 0.05);
     end
   end
 end
 if ~isempty(gif_file), fprintf('Saved %s\n', gif_file); end
+set(data.h.play, 'String', 'Play');
 end
