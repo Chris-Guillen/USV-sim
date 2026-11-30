@@ -27,7 +27,13 @@ function boat_sim()
 %   sliders rather than App Designer so the whole design is readable here.
 
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'shared'));
+shared_dir = fullfile(here, '..', 'shared');
+if ~exist(fullfile(shared_dir, 'params.m'), 'file')
+  error('USVsim:missingShared', ['Cannot find the shared folder at\n  %s\n' ...
+        'This script needs the whole repo, not just this file. On GitHub choose ' ...
+        'Code > Download ZIP, unzip it, and run from inside its folders.'], shared_dir);
+end
+addpath(shared_dir);
 p = params();
 
 % ---- Slider definitions: {field, label, min, max, start value, format}
