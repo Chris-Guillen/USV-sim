@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<!--
+  USV surge PID tuner (MAE 3260, USV-sim project, team Oh B-Rudder)
+  ------------------------------------------------------------------
+  One self-contained page: open it in a browser, no build step.
+  External libraries come from CDNs: Plotly (plots), KaTeX (equations),
+  jsPDF (PDF export), Google Fonts (Inter, JetBrains Mono).
+
+  The look deliberately mirrors the course's GroupWork apps (dark theme,
+  right-hand nav); all code here is original.
+
+  The model and controller match the rest of the repo:
+    * constants are derived exactly as in shared/params.m
+    * the controller, saturation, anti-windup and RK4 integrator match the
+      Surge mode of sim/boat_sim.m (simulate function)
+  If params.m changes, update the BOAT constants block below.
+
+  URL options:
+    #tuner     open straight on the tuner instead of the intro
+    ?selftest  run the built-in numerical checks (results under the tuner)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oh B-Rudder — Surge PID Control</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+<style>
+  /* ---------- Palette: dark "groupwork" theme ---------- */
+  :root {
+    --bg: #0F1115;        /* page */
+    --panel: #171A21;     /* boxes, plots */
+    --panel2: #1D212B;    /* cards inside the app */
+    --line: #282D3A;      /* borders, grid */
+    --amber: #FFB454;     /* accent: titles, active nav, buttons */
+    --cyan: #5EEAD4;      /* series 1, pass */
+    --rose: #FB7185;      /* fail, sliders */
+    --pink: #F472B6;
+    --text: #E7E9EE;
+    --muted: #8B92A5;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --sans: "Inter", system-ui, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--amber); }
+  header h1 { margin: 0; font: 600 14px var(--mono); letter-spacing: .02em; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+
+  /* ---------- Shell: scrolling content on the left, nav on the right ---------- */
+  .shell { flex: 1; display: flex; overflow: hidden; }
+  .content { flex: 1; overflow-y: auto; padding: 28px 40px; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .wrap.narrow { max-width: 980px; }
+  nav {
+    width: 220px; flex-shrink: 0; overflow-y: auto; padding: 16px 14px;
+    background: var(--panel); border-left: 1px solid var(--line);
+  }
+  nav .label { font: 10px var(--mono); color: var(--muted); letter-spacing: .1em; margin: 14px 0 8px; }
+  nav .label:first-child { margin-top: 0; }
+  .nav-btn {
+    display: block; width: 100%; text-align: left; cursor: pointer; margin-bottom: 6px;
+    padding: 9px 12px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--text); font: 12px var(--mono);
+  }
+  .nav-btn small { display: block; margin-top: 2px; font: 10px var(--sans); color: var(--muted); }
+  .nav-btn.active { border-color: var(--amber); color: var(--amber); }
+  @media (max-width: 900px) {
+    .shell { flex-direction: column-reverse; }
+    /* Phone/tablet: nav becomes one horizontally scrolling strip of short buttons */
+    nav { width: auto; display: flex; gap: 6px; border-left: 0; border-top: 1px solid var(--line);
+          padding: 8px; overflow-x: auto; overflow-y: hidden; flex-shrink: 0; }
+    #problemNav { display: contents; }
+    nav .label, .nav-btn small { display: none; }
+    .nav-btn { margin: 0; width: auto; flex-shrink: 0; white-space: nowrap; }
+    .content { padding: 18px; }
+  }
+
+  /* ---------- Typography ---------- */
+  h2.section-title { font: 700 20px var(--mono); color: var(--amber); margin: 0 0 14px; }
+  h3.sub-title { font: 600 15px var(--mono); color: var(--cyan); margin: 22px 0 10px; }
+  p.text { font-size: 14.5px; line-height: 1.65; margin: 0 0 14px; }
+  .given { font: 12px/1.8 var(--mono); color: var(--muted); margin: 0 0 18px; }
+  .given b { color: var(--text); font-weight: 600; }
+  .katex { color: var(--text); }
+
+  /* ---------- Boxes ---------- */
+  .eq-block {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 14px 20px; margin: 12px 0; font-size: 16px; overflow-x: auto;
+  }
+  .req-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 18px; margin: 0 0 18px; }
+  .req-box p { margin: 4px 0; font-size: 14.5px; line-height: 1.6; }
+  .req-box .note { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .note-box {
+    background: var(--panel2); border-left: 3px solid var(--amber); border-radius: 4px;
+    padding: 12px 16px; margin: 0 0 18px; font-size: 13px; line-height: 1.6;
+  }
+  .note-box code { font: 12px var(--mono); color: var(--cyan); background: var(--bg); padding: 1px 5px; border-radius: 3px; }
+
+  /* ---------- Tuner layout ---------- */
+  .app-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 1100px) { .app-grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .card h5 { margin: 0 0 10px; font: 500 11px var(--mono); color: var(--muted); letter-spacing: .1em; }
+  .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; margin: 8px 0 0; }
+
+  table.consts { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+  table.consts td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  table.consts td:first-child { color: var(--muted); }
+  table.consts td:last-child { text-align: right; color: var(--cyan); }
+
+  /* Mode toggle */
+  .seg { display: flex; gap: 6px; margin-bottom: 12px; }
+  .seg button {
+    flex: 1; cursor: pointer; padding: 7px 6px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--muted); font: 11.5px var(--mono);
+  }
+  .seg button.active { border-color: var(--amber); color: var(--amber); }
+
+  /* Slider rows (built by buildSliders) */
+  .ctrl { margin-bottom: 10px; }
+  .ctrl label { display: flex; justify-content: space-between; font: 11.5px var(--mono); color: var(--muted); margin-bottom: 4px; }
+  .ctrl .row { display: flex; gap: 8px; align-items: center; }
+  .ctrl input[type=range] { flex: 1; min-width: 0; accent-color: var(--rose); }
+  input[type=number], input[type=text] {
+    width: 80px; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font: 13px var(--mono);
+  }
+  input[type=text] { width: 100%; font-family: var(--sans); font-size: 14px; }
+  input:focus { outline: none; border-color: var(--amber); }
+  .grid2 { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font: 11.5px var(--mono); color: var(--muted); }
+  .computed { font: 12.5px var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .computed div { display: flex; justify-content: space-between; color: var(--cyan); }
+  .computed div span:first-child { color: var(--muted); }
+  .computed .warn { color: var(--rose); display: block; }
+
+  button.link { background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted); font: 11.5px var(--mono); text-decoration: underline; }
+  button.link:hover { color: var(--rose); }
+  .run-btn {
+    cursor: pointer; padding: 10px 22px; border: 0; border-radius: 6px;
+    background: var(--amber); color: var(--bg); font: 600 13px var(--mono);
+  }
+  .run-btn:hover { filter: brightness(1.08); }
+  .run-btn:disabled { opacity: .6; cursor: progress; }
+
+  /* Spec tiles */
+  .status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  @media (max-width: 1300px) { .status { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-family: var(--mono); }
+  .tile .name { font-size: 11px; color: var(--muted); letter-spacing: .03em; }
+  .tile .value { font-size: 20px; font-weight: 600; margin: 2px 0; }
+  .tile .verdict { font-size: 12px; font-weight: 600; }
+  .tile.pass { border-color: var(--cyan); } .tile.pass .verdict { color: var(--cyan); }
+  .tile.fail { border-color: var(--rose); } .tile.fail .verdict { color: var(--rose); }
+
+  /* Live closed-loop box */
+  .live { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+  @media (max-width: 1500px) { .live { grid-template-columns: 1fr; } }
+  .live .eq { overflow-x: auto; }
+  .cap { font: 11px var(--mono); color: var(--muted); letter-spacing: .03em; }
+  .stab { margin-top: 8px; padding: 8px 12px; border-radius: 6px; font: 12px/1.6 var(--mono); border: 1px solid var(--line); }
+  .stab.pass { border-color: var(--cyan); color: var(--cyan); }
+  .stab.fail { border-color: var(--rose); color: var(--rose); }
+
+  /* Plots */
+  .plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1300px) { .plots { grid-template-columns: 1fr; } }
+  .plot { height: 430px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+
+  .banner { display: none; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--rose); color: var(--rose); border-radius: 6px; font: 12.5px var(--mono); }
+  /* ---------- Problem pages ---------- */
+  .prompt { max-width: 980px; }
+  h3.problem-title { font: 600 15px var(--mono); color: var(--cyan); margin: 0 0 10px; }
+  h4.part-title { font: 600 13px var(--mono); margin: 22px 0 8px; }
+  .tuner-slot { margin: 6px 0 4px; }
+  .reflection-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+  .reflection-box textarea {
+    width: 100%; min-height: 90px; resize: vertical; padding: 10px 12px; border-radius: 5px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans);
+  }
+  .reflection-box textarea:focus { outline: none; border-color: var(--amber); }
+  .cap-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .cap-status { font: 11px var(--mono); color: var(--cyan); }
+  .cap-list { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 14px; }
+  .cap-item { position: relative; width: 250px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .cap-item img { width: 100%; border-radius: 4px; display: block; }
+  .cap-item .cap-text { font: 10.5px/1.45 var(--mono); color: var(--muted); margin-top: 6px; }
+  .x-btn {
+    position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--rose); color: var(--bg); font-size: 12px; line-height: 20px; padding: 0;
+  }
+  .upload-block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin: 0 0 14px; }
+  .upload-block input[type=file] { font: 12.5px var(--sans); color: var(--text); }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .thumb { position: relative; width: 90px; height: 120px; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+  .err { font: 11px var(--mono); color: var(--rose); margin: 6px 0 0; }
+  .match-banner { margin-top: 12px; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--line); font: 12.5px/1.6 var(--mono); }
+  .match-banner.match { border-color: var(--cyan); color: var(--cyan); }
+  .match-banner.no-match { border-color: var(--rose); color: var(--rose); }
+  .field-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .field-row label { display: block; font: 11.5px var(--mono); color: var(--muted); margin-bottom: 4px; }
+  table.cmp { width: 100%; border-collapse: collapse; font: 12px var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0 14px; }
+  table.cmp th, table.cmp td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+  table.cmp th { color: var(--muted); font-weight: 500; }
+  table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+  table.cmp td { color: var(--cyan); }
+  table.cmp td.warn { color: var(--rose); text-align: left; font-size: 11px; }
+  .run-btn.small { font-size: 11.5px; padding: 8px 14px; }
+  .run-btn.secondary { background: none; color: var(--muted); border: 1px solid var(--line); }
+  .run-btn.secondary:hover { color: var(--rose); border-color: var(--rose); }
+  .tools { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .tools label { display: flex; align-items: center; gap: 8px; font: 11.5px var(--mono); color: var(--text); cursor: pointer; }
+  .tools input { accent-color: var(--amber); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+  .field { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .field label { display: block; font: 12px var(--mono); color: var(--muted); margin-bottom: 8px; }
+  .field input { width: 100%; }
+  ul.steps { padding-left: 20px; margin: 0 0 16px; }
+  ul.steps li { font-size: 13.5px; line-height: 1.55; margin-bottom: 6px; }
+
+  #selftest { white-space: pre-wrap; font: 12px var(--mono); color: var(--cyan); }
+  #pdfStatus { font: 11px var(--mono); color: var(--cyan); margin: 10px 0 0; min-height: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="dot"></div>
+  <h1>OH B-RUDDER <span>— Surge PID Control (M&amp;AE 3260)</span></h1>
+</header>
+<div class="banner" id="libError"></div>
+
+<div class="shell">
+  <div class="content" id="content">
+
+    <!-- ============== INTRO ============== -->
+    <section id="part-intro">
+      <div class="wrap narrow">
+        <h2 class="section-title">Surge PID Control</h2>
+        <p class="given" id="givenLine"></p>
+
+        <p class="text">Forward (surge) motion of the GARC USV:</p>
+        <div class="eq-block" id="eqPlant"></div>
+
+        <p class="text">PID with the derivative on the measurement, a thrust limit, and clamping anti-windup (as in <code>sim/boat_sim.m</code>):</p>
+        <div class="eq-block" id="eqLaw"></div>
+
+        <p class="text">Closed loop transfer functions:</p>
+        <div class="eq-block" id="eqCL"></div>
+
+        <p class="text">Routh–Hurwitz on the cubic:</p>
+        <div class="eq-block" id="eqRouthIntro"></div>
+
+        <p class="text">Dominant-pole matching (used by the tuner's second mode):</p>
+        <div class="eq-block" id="eqMatch"></div>
+
+        <p class="text">Requirements (editable in the tuner):</p>
+        <div class="req-box" id="reqBox"></div>
+
+        <div class="note-box">Open the tuner directly with <code>index.html#tuner</code>; run the built-in checks with <code>index.html?selftest</code>.</div>
+      </div>
+    </section>
+
+    <!-- ============== TUNER ============== -->
+    <section id="part-tuner" hidden>
+      <div class="wrap">
+        <h2 class="section-title">Surge tuner</h2>
+        <p class="text">Free play. Each problem page embeds this same tuner, so settings carry over between problems.</p>
+        <div class="tuner-slot">
+        <div class="app-grid" id="tunerApp">
+
+          <!-- Left column: inputs -->
+          <div>
+            <div class="card">
+              <h5>CONTROLLER GAINS</h5>
+              <div class="seg" role="tablist">
+                <button id="modeManual" class="active" role="tab">K<sub>P</sub>, K<sub>I</sub>, K<sub>D</sub></button>
+                <button id="modePoles" role="tab">ζ, ω<sub>n</sub>, p<sub>3</sub></button>
+              </div>
+              <div id="manualPanel">
+                <div class="ctrl" data-key="Kp" data-min="0" data-max="3000" data-step="10">
+                  <label><span>K<sub>P</sub></span><span>[N/m]</span></label>
+                </div>
+                <div class="ctrl" data-key="Ki" data-min="0" data-max="600" data-step="0.5">
+                  <label><span>K<sub>I</sub></span><span>[N/(m·s)]</span></label>
+                </div>
+                <div class="ctrl" data-key="Kd" data-min="0" data-max="8000" data-step="10">
+                  <label><span>K<sub>D</sub></span><span>[N·s/m]</span></label>
+                </div>
+              </div>
+              <div id="polePanel" hidden>
+                <div class="ctrl" data-key="zeta" data-min="0.1" data-max="2" data-step="0.01">
+                  <label><span>ζ<sup>CL</sup></span><span>[–]</span></label>
+                </div>
+                <div class="ctrl" data-key="wn" data-min="0.02" data-max="2" data-step="0.005">
+                  <label><span>ω<sub>n</sub><sup>CL</sup></span><span>[rad/s]</span></label>
+                </div>
+                <div class="ctrl" data-key="p3" data-min="0" data-max="3" data-step="0.005">
+                  <label><span>p<sub>3</sub></span><span>[1/s]</span></label>
+                </div>
+                <div class="computed" id="poleGains"></div>
+                <p class="hint">Switching back to K<sub>P</sub>, K<sub>I</sub>, K<sub>D</sub> keeps these gains.</p>
+              </div>
+              <button class="link" id="resetBtn">reset to default gains</button>
+            </div>
+
+            <div class="card">
+              <h5>TEST INPUTS</h5>
+              <div class="grid2">
+                <span>step r [m]</span><input type="number" id="r" min="0.1" step="0.5">
+                <span>F<sub>dist</sub> [N]</span><input type="number" id="Fdist" step="10">
+                <span>sim time [s]</span><input type="number" id="Tend" min="10" max="600" step="10">
+              </div>
+              <div class="tools">
+                <label><input type="checkbox" id="limitOn"> thrust limit ±F<sub>max</sub></label>
+                <label><input type="checkbox" id="antiWindup"> anti-windup (clamping)</label>
+              </div>
+              <p class="hint">Step test: r, no disturbance. Disturbance test: r = 0, constant F<sub>dist</sub> from t = 0.</p>
+            </div>
+
+            <div class="card">
+              <h5>SPECS</h5>
+              <div class="grid2">
+                <span>M<sub>O</sub> &lt; [%]</span><input type="number" id="specOS" min="0" step="1">
+                <span>t<sub>s</sub> (2%) &lt; [s]</span><input type="number" id="specTs" min="0" step="1">
+                <span>max |F<sub>cmd</sub>| ≤ [N]</span><input type="number" id="specF" min="0" step="10">
+              </div>
+              <p class="hint">M<sub>O</sub> and t<sub>s</sub> are measured on the simulated boat with the limit / anti-windup settings above. The thrust check uses the commanded thrust before the limit.</p>
+            </div>
+
+            <div class="card">
+              <h5>BOAT · shared/params.m</h5>
+              <table class="consts" id="constsTable"></table>
+            </div>
+          </div>
+
+          <!-- Right column: results -->
+          <div>
+            <div class="status" id="statusTiles"></div>
+            <div class="card">
+              <div class="live">
+                <div class="eq"><div class="cap">CHARACTERISTIC POLYNOMIAL</div><div id="eqPoly"></div></div>
+                <div class="eq"><div class="cap">ROUTH–HURWITZ BOUND</div><div id="eqRouth"></div></div>
+              </div>
+              <div class="stab" id="stabMsg"></div>
+            </div>
+            <div class="plots">
+              <div class="plot" id="plotStep"></div>
+              <div class="plot" id="plotThrust"></div>
+              <div class="plot" id="plotPoles"></div>
+              <div class="plot" id="plotDist"></div>
+            </div>
+            <div class="card" id="selftestCard" hidden style="margin-top:12px">
+              <h5>SELF-TEST</h5>
+              <div id="selftest"></div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== PROBLEMS (built by renderProblems) ============== -->
+    <div id="problems"></div>
+
+    <!-- ============== SUBMISSION ============== -->
+    <section id="part-submit" hidden>
+      <div class="wrap narrow">
+        <h2 class="section-title">Submission</h2>
+        <div class="form-grid">
+          <div class="field"><label for="netid">Your NetID</label><input type="text" id="netid" spellcheck="false" data-save="netid"></div>
+          <div class="field"><label for="groupIds">Group member NetIDs</label><input type="text" id="groupIds" spellcheck="false" data-save="groupIds"></div>
+        </div>
+        <ul class="steps">
+          <li>Answer Problems 1–9. Answers, captured figures and uploaded photos are saved in this browser as you go.</li>
+          <li>Use CAPTURE FIGURE in a problem to attach the current tuner plots (with gains and settings) to that problem.</li>
+          <li>The PDF contains every problem with your answers, captures and uploads, then the final tuner state and its four plots.</li>
+        </ul>
+        <p class="text"><b>Captured figures</b> (from CAPTURE FIGURE in each problem):</p>
+        <div class="cap-list" id="capListAll"></div>
+        <div class="cap-row">
+          <button class="run-btn" id="pdfBtn">EXPORT PDF</button>
+          <button class="run-btn secondary small" id="clearBtn">CLEAR ALL ANSWERS</button>
+        </div>
+        <p id="pdfStatus"></p>
+      </div>
+    </section>
+  </div>
+
+  <nav>
+    <p class="label">BACKGROUND</p>
+    <button class="nav-btn active" data-part="intro">Intro<small>Boat, PID law &amp; the app</small></button>
+    <p class="label">APP</p>
+    <button class="nav-btn" data-part="tuner">Surge tuner<small>K<sub>P</sub>, K<sub>I</sub>, K<sub>D</sub> or ζ, ω<sub>n</sub>, p<sub>3</sub></small></button>
+    <div id="problemNav"></div>
+    <p class="label">SUBMIT</p>
+    <button class="nav-btn" data-part="submit">Submission<small>Export your PDF</small></button>
+  </nav>
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================================
+ * 1. Boat constants: same derivation as shared/params.m
+ * ========================================================================= */
+const BOAT = (() => {
+  const m = 2177;          // full-load displacement [kg]
+  const P = 149e3;         // engine power [W]
+  const v_max = 20.6;      // top speed [m/s]
+  const eta = 0.5;         // assumed propulsive efficiency [-]
+  const F_max = eta * P / v_max;   // thrust limit [N]   (~3.6 kN)
+  const d = F_max / v_max;         // linear drag [N*s/m] (~175)
+  const F_dist = 200;              // baseline disturbance [N]
+  return { m, P, v_max, eta, F_max, d, F_dist };
+})();
+
+// Default gains: pass all three default specs (found by a grid search on
+// the linear model in MATLAB; see webapp/README.md).
+const DEFAULTS = {
+  Kp: 700, Ki: 5, Kd: 1500,
+  zeta: 0.9, wn: 0.3, p3: 0.3,
+  r: 5, Fdist: BOAT.F_dist, Tend: 60,
+  specOS: 10, specTs: 15, specF: Math.round(BOAT.F_max),
+  limitOn: true, antiWindup: true,   // as in boat_sim.m
+};
+
+const DT = 0.02;  // integration step [s], same as boat_sim.m
+
+/* =========================================================================
+ * 2. Math: simulation, step metrics, polynomial roots, pole design
+ * ========================================================================= */
+
+/**
+ * Closed-loop surge simulation, a direct port of boat_sim.m `simulate`.
+ *   m x'' = -d x' + F + Fd
+ *   F_cmd = Kp e + Ki z - Kd x',  e = r - x,  z = integral of e
+ *   F     = clip(F_cmd, -Fmax, Fmax) when useLimit
+ * Anti-windup (clamping, on by default): z only integrates while F is not saturated.
+ * With antiWindup = false the integral keeps growing during saturation (windup).
+ * RK4 with thrust held constant over each step.
+ */
+function simulate({ Kp, Ki, Kd, r, Fd, Tend, Fmax, useLimit, antiWindup = true }) {
+  const { m, d } = BOAT;
+  const N = Math.floor(Tend / DT) + 1;
+  const t = new Float64Array(N), x = new Float64Array(N), v = new Float64Array(N);
+  const F = new Float64Array(N), Fcmd = new Float64Array(N);
+  let z = 0;
+  for (let k = 0; k < N - 1; k++) {
+    t[k] = k * DT;
+    const e = r - x[k];
+    Fcmd[k] = Kp * e + Ki * z - Kd * v[k];
+    F[k] = useLimit ? Math.min(Math.max(Fcmd[k], -Fmax), Fmax) : Fcmd[k];
+    if (!useLimit || !antiWindup || F[k] === Fcmd[k]) z += e * DT;
+
+    // RK4 on state s = [x, v]; acceleration a(v) = (-d v + F + Fd) / m
+    const acc = (vel) => (-d * vel + F[k] + Fd) / m;
+    const k1x = v[k],               k1v = acc(v[k]);
+    const k2x = v[k] + DT / 2 * k1v, k2v = acc(v[k] + DT / 2 * k1v);
+    const k3x = v[k] + DT / 2 * k2v, k3v = acc(v[k] + DT / 2 * k2v);
+    const k4x = v[k] + DT * k3v,     k4v = acc(v[k] + DT * k3v);
+    x[k + 1] = x[k] + DT / 6 * (k1x + 2 * k2x + 2 * k3x + k4x);
+    v[k + 1] = v[k] + DT / 6 * (k1v + 2 * k2v + 2 * k3v + k4v);
+  }
+  t[N - 1] = (N - 1) * DT;
+  F[N - 1] = F[N - 2]; Fcmd[N - 1] = Fcmd[N - 2];
+  return { t, x, v, F, Fcmd };
+}
+
+/** Overshoot [%] and 2% settling time [s], same rules as shared/step_metrics.m. */
+function stepMetrics(t, y, yFinal) {
+  let yMax = -Infinity, finite = true;
+  for (const val of y) { if (!Number.isFinite(val)) { finite = false; break; } if (val > yMax) yMax = val; }
+  if (!finite) return { overshoot: Infinity, settling: Infinity };
+  const overshoot = Math.max(0, (yMax - yFinal) / Math.abs(yFinal) * 100);
+  let lastOutside = -1;
+  const band = 0.02 * Math.abs(yFinal);
+  for (let i = 0; i < y.length; i++) if (Math.abs(y[i] - yFinal) > band) lastOutside = i;
+  let settling;
+  if (lastOutside === -1) settling = 0;
+  else if (lastOutside === y.length - 1) settling = Infinity;   // not settled in window
+  else settling = t[lastOutside + 1];
+  return { overshoot, settling };
+}
+
+/** Largest |value| in an array. */
+function peakAbs(arr) { let p = 0; for (const val of arr) p = Math.max(p, Math.abs(val)); return p; }
+
+/**
+ * Roots of a real polynomial (coefficients highest power first) by the
+ * Durand-Kerner iteration. Fine for the cubic here. Returns [{re, im}].
+ */
+function polyRoots(coeffs) {
+  const n = coeffs.length - 1;
+  const a = coeffs.map(c => c / coeffs[0]);                 // monic
+  const evalAt = (zr, zi) => {                              // Horner in complex arithmetic
+    let pr = 1, pi = 0;
+    for (let k = 1; k <= n; k++) { const nr = pr * zr - pi * zi + a[k]; pi = pr * zi + pi * zr; pr = nr; }
+    return [pr, pi];
+  };
+  const scale = 1 + Math.max(...a.slice(1).map(Math.abs));
+  let roots = Array.from({ length: n }, (_, k) => {         // starting points on a circle
+    const ang = 2 * Math.PI * k / n + 0.4;
+    return [0.5 * scale * Math.cos(ang), 0.5 * scale * Math.sin(ang)];
+  });
+  for (let iter = 0; iter < 500; iter++) {
+    let moved = 0;
+    roots = roots.map(([zr, zi], i) => {
+      const [pr, pi] = evalAt(zr, zi);
+      let dr = 1, di = 0;                                   // product of (z_i - z_j)
+      roots.forEach(([wr, wi], j) => {
+        if (j === i) return;
+        const ar = zr - wr, ai = zi - wi;
+        const nr = dr * ar - di * ai; di = dr * ai + di * ar; dr = nr;
+      });
+      const den = dr * dr + di * di || 1e-300;
+      const qr = (pr * dr + pi * di) / den, qi = (pi * dr - pr * di) / den;
+      moved = Math.max(moved, Math.hypot(qr, qi));
+      return [zr - qr, zi - qi];
+    });
+    if (moved < 1e-14 * scale) break;
+  }
+  return roots
+    .map(([re, im]) => ({ re: Math.abs(re) < 1e-12 * scale ? 0 : re, im: Math.abs(im) < 1e-9 * scale ? 0 : im }))
+    .sort((p, q) => p.re - q.re || p.im - q.im);
+}
+
+/** Characteristic polynomial coefficients m s^3 + (d+Kd) s^2 + Kp s + Ki. */
+function charPoly({ Kp, Ki, Kd }) { return [BOAT.m, BOAT.d + Kd, Kp, Ki]; }
+
+/** Routh-Hurwitz for the cubic: all coefficients > 0 and Ki < (d+Kd) Kp / m. */
+function routh({ Kp, Ki, Kd }) {
+  const KiMax = (BOAT.d + Kd) * Kp / BOAT.m;
+  const stable = BOAT.d + Kd > 0 && Kp > 0 && Ki > 0 && Ki < KiMax;
+  const marginal = Ki === 0 && BOAT.d + Kd > 0 && Kp > 0;  // root at s = 0 (cancels in X/R)
+  return { KiMax, stable, marginal };
+}
+
+/**
+ * Dominant-pole design: match m (s^2 + 2 zeta wn s + wn^2)(s + p3) to
+ * m s^3 + (d + Kd) s^2 + Kp s + Ki.
+ */
+function gainsFromPoles({ zeta, wn, p3 }) {
+  const { m, d } = BOAT;
+  return {
+    Kd: m * (2 * zeta * wn + p3) - d,
+    Kp: m * (wn * wn + 2 * zeta * wn * p3),
+    Ki: m * wn * wn * p3,
+  };
+}
+
+/** Damping ratio that gives a given percent overshoot (2nd-order formula). */
+function zetaFromOS(osPct) {
+  const L = Math.log(osPct / 100);
+  return -L / Math.sqrt(Math.PI * Math.PI + L * L);
+}
+
+/* =========================================================================
+ * 3. Formatting helpers
+ * ========================================================================= */
+function fmt(x, digits = 3) {
+  if (!Number.isFinite(x)) return x > 0 ? "∞" : (x < 0 ? "−∞" : "—");
+  if (x === 0) return "0";
+  const ax = Math.abs(x);
+  if (ax >= 1e5 || ax < 1e-3) return x.toExponential(2).replace("-", "−");
+  const dec = Math.max(0, digits - Math.floor(Math.log10(ax)) - 1);
+  return x.toFixed(Math.min(dec, 4)).replace("-", "−");
+}
+function fmtRoot({ re, im }) {
+  if (im === 0) return fmt(re, 4);
+  return `${fmt(re, 4)} ${im > 0 ? "+" : "−"} ${fmt(Math.abs(im), 4)}j`;
+}
+const num = x => String(+x.toPrecision(5));                         // 5 significant digits, no trailing zeros
+
+/* =========================================================================
+ * 4. State and inputs
+ * ========================================================================= */
+const state = { mode: "manual", ...DEFAULTS };
+const $ = id => document.getElementById(id);
+
+/** Builds a slider + number box inside each .ctrl[data-key] and keeps both in sync with state. */
+function buildSliders() {
+  document.querySelectorAll(".ctrl[data-key]").forEach(el => {
+    const key = el.dataset.key;
+    const row = document.createElement("div");
+    row.className = "row";
+    const range = Object.assign(document.createElement("input"),
+      { type: "range", min: el.dataset.min, max: el.dataset.max, step: el.dataset.step });
+    const box = Object.assign(document.createElement("input"), { type: "number", step: el.dataset.step });
+    range.setAttribute("aria-label", key);
+    box.setAttribute("aria-label", key + " value");
+    range.id = `${key}Range`; box.id = `${key}Num`;
+    range.addEventListener("input", () => { state[key] = parseFloat(range.value); box.value = range.value; scheduleUpdate(); });
+    box.addEventListener("input", () => {
+      const val = parseFloat(box.value);
+      if (!Number.isFinite(val)) return;
+      state[key] = val; range.value = val; scheduleUpdate();
+    });
+    row.append(range, box);
+    el.append(row);
+  });
+}
+
+/** Push state values into every input (used at start, on reset, and on mode switch). */
+function syncInputs() {
+  for (const key of ["Kp", "Ki", "Kd", "zeta", "wn", "p3"]) {
+    $(`${key}Range`).value = state[key];
+    $(`${key}Num`).value = +state[key].toFixed(4);
+  }
+  for (const key of ["r", "Fdist", "Tend", "specOS", "specTs", "specF"]) $(key).value = state[key];
+  for (const key of ["limitOn", "antiWindup"]) $(key).checked = state[key];
+}
+
+function bindPlainInputs() {
+  for (const key of ["limitOn", "antiWindup"]) {
+    $(key).addEventListener("change", () => { state[key] = $(key).checked; scheduleUpdate(); });
+  }
+  for (const key of ["r", "Fdist", "Tend", "specOS", "specTs", "specF"]) {
+    $(key).addEventListener("input", () => {
+      const val = parseFloat($(key).value);
+      if (!Number.isFinite(val)) return;
+      if (key === "r" && val <= 0) return;                      // step size must be positive
+      if (key === "Tend") { if (val < 5 || val > 600) return; }  // keep the sim cheap
+      state[key] = val; scheduleUpdate();
+    });
+  }
+}
+
+function setMode(mode) {
+  if (mode === "manual" && state.mode === "poles") {
+    Object.assign(state, gainsFromPoles(state));   // carry the designed gains over
+  }
+  state.mode = mode;
+  applyModeUI();
+  syncInputs();
+  scheduleUpdate();
+}
+
+/** Show the panel and highlight the button for state.mode (no redraw). */
+function applyModeUI() {
+  const mode = state.mode;
+  $("modeManual").classList.toggle("active", mode === "manual");
+  $("modePoles").classList.toggle("active", mode === "poles");
+  $("manualPanel").hidden = mode !== "manual";
+  $("polePanel").hidden = mode !== "poles";
+}
+
+/** Gains currently in effect (pole mode computes them). */
+function currentGains() {
+  return state.mode === "poles" ? gainsFromPoles(state) : { Kp: state.Kp, Ki: state.Ki, Kd: state.Kd };
+}
+
+/* =========================================================================
+ * 5. Analysis: everything the page shows, computed from the current state
+ * ========================================================================= */
+function analyze() {
+  const g = currentGains();
+  const common = { ...g, Tend: state.Tend, Fmax: BOAT.F_max, antiWindup: state.antiWindup };
+  const stepLim = simulate({ ...common, r: state.r, Fd: 0, useLimit: state.limitOn });  // "the boat"
+  const stepLin = simulate({ ...common, r: state.r, Fd: 0, useLimit: false });
+  const dist = simulate({ ...common, r: 0, Fd: state.Fdist, useLimit: state.limitOn });
+
+  const metrics = stepMetrics(stepLim.t, stepLim.x, state.r);
+  const peakCmd = peakAbs(stepLim.Fcmd);
+  const coeffs = charPoly(g);
+  const poles = polyRoots(coeffs);
+  const rh = routh(g);
+  const saturated = peakCmd > BOAT.F_max;
+  const xEndDist = dist.x[dist.x.length - 1];   // offset under F_dist at t = Tend
+
+  const specs = [
+    { key: "os", name: "Overshoot M_O", value: metrics.overshoot, unit: "%", limit: state.specOS, op: "<",
+      pass: metrics.overshoot < state.specOS },
+    { key: "ts", name: "2% settling time t_s", value: metrics.settling, unit: "s", limit: state.specTs, op: "<",
+      pass: metrics.settling < state.specTs },
+    { key: "F", name: "Peak commanded thrust", value: peakCmd, unit: "N", limit: state.specF, op: "<=",
+      pass: peakCmd <= state.specF },
+  ];
+  return { g, stepLim, stepLin, dist, metrics, peakCmd, coeffs, poles, rh, saturated, xEndDist, specs };
+}
+
+/* =========================================================================
+ * 6. Rendering: tiles, equations, plots
+ * ========================================================================= */
+
+// Theme colors for Plotly (it can't read CSS variables). Keep in sync with :root.
+const C = {
+  bg: "#0F1115", panel: "#171A21", panel2: "#1D212B", line: "#282D3A", zero: "#3A4052",
+  amber: "#FFB454", cyan: "#5EEAD4", rose: "#FB7185", pink: "#F472B6", text: "#E7E9EE", muted: "#8B92A5",
+};
+
+function renderConstants() {
+  const rows = [
+    ["m", `${BOAT.m} kg`],
+    ["P", `${BOAT.P / 1e3} kW`],
+    ["v_max", `${BOAT.v_max} m/s`],
+    ["η", `${BOAT.eta}`],
+    ["F_max = ηP/v_max", `${BOAT.F_max.toFixed(0)} N`],
+    ["d = F_max/v_max", `${BOAT.d.toFixed(1)} N·s/m`],
+    ["F_dist", `${BOAT.F_dist} N`],
+  ];
+  const sub = s => s.replace(/_(\w+)/g, "<sub>$1</sub>");
+  $("constsTable").innerHTML = rows.map(([k, v]) => `<tr><td>${sub(k)}</td><td>${v}</td></tr>`).join("");
+  $("givenLine").innerHTML =
+    `<b>Given</b> (shared/params.m): m = ${BOAT.m} kg · P = ${BOAT.P / 1e3} kW · v<sub>max</sub> = ${BOAT.v_max} m/s · η = ${BOAT.eta}<br>` +
+    `F<sub>max</sub> = ηP/v<sub>max</sub> = ${BOAT.F_max.toFixed(1)} N · d = F<sub>max</sub>/v<sub>max</sub> = ${BOAT.d.toFixed(2)} N·s/m · F<sub>dist</sub> = ${BOAT.F_dist} N`;
+}
+
+/** Requirement list on the intro page; follows the editable specs. */
+function renderRequirements() {
+  $("reqBox").innerHTML = `
+    <p><b>Requirement #1:</b> Percent overshoot M<sub>O</sub> &lt; ${state.specOS}%</p>
+    <p><b>Requirement #2:</b> 2% settling time t<sub>s</sub> &lt; ${state.specTs} s</p>
+    <p><b>Requirement #3:</b> max |F<sub>cmd</sub>(t)| ≤ ${state.specF} N (engine never saturates)</p>
+    <p class="note">Step command r = ${state.r} m. Disturbance test: F<sub>dist</sub> = ${state.Fdist} N with r = 0.</p>`;
+}
+
+function renderTiles(A) {
+  const tiles = A.specs.map(s => {
+    const shownValue = s.key === "F" ? fmt(s.value, 4) : fmt(s.value, 3);
+    return `<div class="tile ${s.pass ? "pass" : "fail"}">
+      <div class="name">${s.name.replace(/_(\w)/, "<sub>$1</sub>")} ${s.op === "<" ? "&lt;" : "≤"} ${s.limit} ${s.unit}</div>
+      <div class="value">${shownValue} ${s.unit}</div>
+      <div class="verdict">${s.pass ? "✓ PASS" : "✗ FAIL"}</div></div>`;
+  });
+  const allPass = A.specs.every(s => s.pass) && A.rh.stable;
+  tiles.push(`<div class="tile ${allPass ? "pass" : "fail"}">
+      <div class="name">All specs + stable</div>
+      <div class="value">${A.specs.filter(s => s.pass).length} / 3</div>
+      <div class="verdict">${allPass ? "✓ DESIGN PASSES" : (A.rh.stable ? "✗ NOT YET" : A.rh.marginal ? "✗ K<sub>I</sub> = 0: MARGINAL" : "✗ NOT STABLE")}</div></div>`);
+  $("statusTiles").innerHTML = tiles.join("");
+}
+
+function tex(id, src) { katex.render(src, $(id), { displayMode: true, throwOnError: false }); }
+
+/** Equations that never change: rendered once on the intro page. */
+function renderStaticEquations() {
+  tex("eqPlant", String.raw`m\ddot x + d\dot x = F + F_{dist}\quad\Longrightarrow\quad \frac{X(s)}{F(s)}=\frac{1}{m s^2 + d s}\tag{1}`);
+  tex("eqLaw", String.raw`F_{cmd} = K_P\,(r-x) + K_I\!\int_0^t (r-x)\,d\tau - K_D\,\dot x,\qquad F = \mathrm{sat}_{\pm F_{max}}(F_{cmd})\tag{2}`);
+  tex("eqCL", String.raw`\begin{aligned}
+    \frac{X(s)}{R(s)} &= \frac{K_P s + K_I}{m s^3 + (d+K_D)s^2 + K_P s + K_I} &\quad(3)\\[4pt]
+    \frac{X(s)}{F_{dist}(s)} &= \frac{s}{m s^3 + (d+K_D)s^2 + K_P s + K_I} &\quad(4)
+  \end{aligned}`);
+  tex("eqRouthIntro", String.raw`m>0,\ \ d+K_D>0,\ \ K_P>0,\ \ K_I>0,\qquad K_I < \frac{(d+K_D)\,K_P}{m}\tag{5}`);
+  tex("eqMatch", String.raw`\begin{aligned}
+    d + K_D &= m\,(2\zeta^{CL}\omega_n^{CL} + p_3)\\
+    K_P &= m\,\big((\omega_n^{CL})^2 + 2\zeta^{CL}\omega_n^{CL} p_3\big)\\
+    K_I &= m\,(\omega_n^{CL})^2 p_3
+  \end{aligned}`);
+}
+
+/** Live equations and the stability message on the tuner page. */
+function renderEquations(A) {
+  const { m, d } = BOAT;
+  const { Kp, Ki, Kd } = A.g;
+  const n = num;   // plain digits for KaTeX
+  tex("eqPoly", String.raw`${n(m)}\,s^3 + ${n(d + Kd)}\,s^2 + ${n(Kp)}\,s + ${n(Ki)}`);
+  const ok = A.rh.stable;
+  tex("eqRouth", String.raw`K_I < \frac{(d+K_D)K_P}{m} = ${n(A.rh.KiMax)}\quad(K_I = ${n(Ki)}\ ${ok ? String.raw`\checkmark` : String.raw`\times`})`);
+
+  const msg = $("stabMsg");
+  const poleList = A.poles.map(fmtRoot).join(", ");
+  if (A.rh.stable) {
+    msg.className = "stab pass";
+    msg.innerHTML = `✓ STABLE · poles: ${poleList} rad/s`;
+  } else if (A.rh.marginal) {
+    msg.className = "stab fail";
+    msg.innerHTML = `K<sub>I</sub> = 0 (PD): root at s = 0 cancels the zero of X/R, so the step is fine, but F<sub>dist</sub> leaves an offset
+      F<sub>dist</sub>/K<sub>P</sub> = ${fmt(state.Fdist / Kp, 3)} m · poles: ${poleList} rad/s`;
+  } else {
+    const why = [
+      Kp <= 0 && "K<sub>P</sub> ≤ 0",
+      BOAT.d + Kd <= 0 && "d + K<sub>D</sub> ≤ 0",
+      Ki >= A.rh.KiMax && "K<sub>I</sub> above Routh bound",
+      Ki < 0 && "K<sub>I</sub> < 0",
+    ].filter(Boolean).join(", ");
+    msg.className = "stab fail";
+    msg.innerHTML = `✗ UNSTABLE (${why}) · poles: ${poleList} rad/s`;
+  }
+
+  if (state.mode === "poles") {
+    $("poleGains").innerHTML = `<div><span>K<sub>P</sub></span><span>${fmt(Kp, 4)} N/m</span></div>
+      <div><span>K<sub>I</sub></span><span>${fmt(Ki, 4)} N/(m·s)</span></div>
+      <div><span>K<sub>D</sub></span><span>${fmt(Kd, 4)} N·s/m</span></div>
+      ${Kd < 0 ? `<span class="warn">K<sub>D</sub> &lt; 0: these poles need negative derivative gain.</span>` : ""}`;
+  }
+}
+
+/** Short description of the simulation settings, used in plot labels and captions. */
+function settingsLabel() {
+  if (!state.limitOn) return "no thrust limit";
+  return `thrust limit, anti-windup ${state.antiWindup ? "on" : "OFF"}`;
+}
+
+/* ---- Plot layouts. Shared base keeps the four plots consistent. ---- */
+const FONT = { family: "JetBrains Mono, Consolas, monospace", size: 11, color: C.text };
+function baseLayout(title, xTitle, yTitle) {
+  const axis = text => ({
+    title: { text, font: { size: 11.5 } }, gridcolor: C.line, zerolinecolor: C.zero, linecolor: C.line,
+    tickfont: { color: C.muted }, ticks: "outside", tickcolor: C.line,
+  });
+  return {
+    title: { text: title, font: { size: 12.5 }, x: 0.02, xanchor: "left" },
+    font: FONT, paper_bgcolor: C.panel, plot_bgcolor: C.panel,
+    margin: { l: 64, r: 16, t: 40, b: 110 },
+    xaxis: axis(xTitle), yaxis: axis(yTitle),
+    legend: { orientation: "v", x: 0, y: -0.24, yanchor: "top", font: { size: 10.5 } },
+    hoverlabel: { bgcolor: C.panel2, bordercolor: C.line, font: { family: FONT.family, color: C.text } },
+    hovermode: "x unified", showlegend: true,
+  };
+}
+const PLOT_CONFIG = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+const line = (color, dash = "solid", width = 2) => ({ color, dash, width });
+
+/** Every 5th sample is plenty for display (0.1 s spacing). */
+function thin(arr, every = 5) { const out = []; for (let i = 0; i < arr.length; i += every) out.push(arr[i]); return out; }
+
+/** Y range from finite data, ignoring runaway values so an unstable linear trace doesn't flatten the plot. */
+function rangeOf(arrays, cap) {
+  let lo = Infinity, hi = -Infinity;
+  for (const arr of arrays) for (const v of arr) {
+    if (!Number.isFinite(v) || Math.abs(v) > cap) continue;
+    lo = Math.min(lo, v); hi = Math.max(hi, v);
+  }
+  if (!Number.isFinite(lo)) return undefined;
+  const pad = 0.08 * (hi - lo || 1);
+  return [lo - pad, hi + pad];
+}
+
+function plotPoles(A) {
+  const { Kp, Ki } = A.g;
+  const reals = A.poles.map(p => p.re), imags = A.poles.map(p => p.im);
+  const zero = Kp !== 0 ? -Ki / Kp : null;
+
+  // Axis extents: include origin, poles, zero, and the guide line, with padding.
+  const xs = [...reals, 0, zero ?? 0, -4 / state.specTs];
+  let xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const span = Math.max(xmax - xmin, 0.2);
+  xmin -= 0.15 * span; xmax += 0.15 * span;
+  const ymaxAbs = Math.max(0.6 * span, ...imags.map(Math.abs)) * 1.2;
+
+  // Guides from the 2nd-order approximation: sigma = 4/ts and the zeta line for M_O.
+  const sigma = 4 / state.specTs;
+  const z = zetaFromOS(Math.max(state.specOS, 0.01));
+  const slope = Math.sqrt(1 - z * z) / z;            // |Im| / |Re| on the zeta line
+  const xLine = Math.min(xmin, -ymaxAbs / slope);
+  const traces = [
+    // Region where a 2nd-order dominant pair meets both specs (left of -sigma, inside the zeta cone).
+    { x: [-sigma, -sigma, xLine, xLine, -sigma], y: [-sigma * slope, sigma * slope, -xLine * slope, xLine * slope, -sigma * slope],
+      fill: "toself", fillcolor: "rgba(94,234,212,0.07)", line: { width: 0 }, mode: "lines",
+      name: "Specs met (2nd-order approx.)", hoverinfo: "skip" },
+    { x: [-sigma, -sigma], y: [-ymaxAbs, ymaxAbs], mode: "lines", line: line(C.amber, "dashdot", 1.5),
+      name: `Re(s) = −4/t_s = ${fmt(-sigma, 3)}`, hoverinfo: "skip" },
+    { x: [0, xLine, null, 0, xLine], y: [0, -xLine * slope, null, 0, xLine * slope], mode: "lines",
+      line: line(C.pink, "dashdot", 1.5), name: `ζ = ${fmt(z, 3)} (M_O = ${state.specOS}%)`, hoverinfo: "skip" },
+    { x: reals, y: imags, mode: "markers", name: "Closed-loop poles",
+      marker: { symbol: "x-thin", size: 13, line: { width: 3, color: C.cyan }, color: C.cyan },
+      hovertemplate: "pole: %{x:.4f} %{y:+.4f}j<extra></extra>" },
+  ];
+  if (zero !== null) traces.push({ x: [zero], y: [0], mode: "markers", name: "Zero of X/R (−K_I/K_P)",
+    marker: { symbol: "circle-open", size: 12, color: C.rose, line: { width: 2.5, color: C.rose } },
+    hovertemplate: "zero: %{x:.4f}<extra></extra>" });
+
+  const layout = baseLayout("Closed loop poles", "Re(s) [rad/s]", "Im(s) [rad/s]");
+  layout.hovermode = "closest";
+  layout.xaxis.range = [xmin, xmax];
+  layout.yaxis.range = [-ymaxAbs, ymaxAbs];
+  Plotly.react("plotPoles", traces, layout, PLOT_CONFIG);
+}
+
+function plotStep(A) {
+  const r = state.r, t = thin(A.stepLim.t);
+  const traces = [
+    { x: [0, state.Tend, null, 0, state.Tend], y: [1.02 * r, 1.02 * r, null, 0.98 * r, 0.98 * r], mode: "lines",
+      line: line(C.muted, "dot", 1), name: "±2% band", hoverinfo: "skip" },
+    { x: [0, state.Tend], y: [r, r], mode: "lines", line: line(C.muted, "dash", 1.5), name: `r = ${r} m`, hoverinfo: "skip" },
+    { x: t, y: thin(A.stepLin.x), mode: "lines", line: line(C.amber, "dash"), name: "Linear model (no thrust limit)",
+      hovertemplate: "%{y:.3f} m" },
+    { x: t, y: thin(A.stepLim.x), mode: "lines", line: line(C.cyan), name: `Boat (${settingsLabel()})`,
+      hovertemplate: "%{y:.3f} m" },
+  ];
+  if (Number.isFinite(A.metrics.settling) && A.metrics.settling > 0 && A.metrics.settling <= state.Tend) {
+    traces.push({ x: [A.metrics.settling, A.metrics.settling], y: [0, r], mode: "lines", line: line(C.pink, "dashdot", 1.5),
+      name: `Settling time t_s = ${fmt(A.metrics.settling, 3)} s`, hoverinfo: "skip" });
+  }
+  const layout = baseLayout(`Step response (r = ${r} m)`, "time [sec]", "position x(t) [m]");
+  layout.xaxis.range = [0, state.Tend];
+  layout.yaxis.range = rangeOf([A.stepLim.x, A.stepLin.x, [0, r]], 20 * r);
+  Plotly.react("plotStep", traces, layout, PLOT_CONFIG);
+}
+
+function plotThrust(A) {
+  const t = thin(A.stepLim.t), Fm = BOAT.F_max, T = state.Tend;
+  const traces = [
+    { x: [0, T, null, 0, T], y: [Fm, Fm, null, -Fm, -Fm], mode: "lines", line: line(C.rose, "dash", 1.5),
+      name: `±F_max = ±${Fm.toFixed(0)} N`, hoverinfo: "skip" },
+    { x: t, y: thin(A.stepLim.Fcmd), mode: "lines", line: line(C.amber, "dash"), name: "Commanded F_cmd (before limit)",
+      hovertemplate: "%{y:.0f} N" },
+    { x: t, y: thin(A.stepLim.F), mode: "lines", line: line(C.cyan), name: "Applied F (after limit)",
+      hovertemplate: "%{y:.0f} N" },
+  ];
+  const layout = baseLayout(`Thrust (${settingsLabel()})`, "time [sec]", "control F(t) [N]");
+  layout.xaxis.range = [0, T];
+  layout.yaxis.range = rangeOf([A.stepLim.Fcmd, A.stepLim.F, [Fm, -Fm]], 50 * Fm);
+  if (A.saturated) layout.annotations = [{ text: state.limitOn ? "engine saturated: applied thrust is clipped" : "commanded thrust exceeds F_max (limit off)", xref: "paper", yref: "paper",
+    x: 1, y: 1.01, showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 10.5, color: C.rose } }];
+  Plotly.react("plotThrust", traces, layout, PLOT_CONFIG);
+}
+
+function plotDist(A) {
+  const { Kp } = A.g, Fd = state.Fdist, T = state.Tend;
+  const offset = Kp > 0 ? Fd / Kp : NaN;
+  const traces = [
+    { x: thin(A.dist.t), y: thin(A.dist.x), mode: "lines", line: line(C.cyan), name: `Position x (r = 0), x(${T} s) = ${fmt(A.dist.x[A.dist.x.length - 1], 3)} m`,
+      hovertemplate: "%{y:.4f} m" },
+  ];
+  if (Number.isFinite(offset)) traces.unshift({ x: [0, T], y: [offset, offset], mode: "lines", line: line(C.amber, "dot", 1.5),
+    name: `PD offset F_dist/K_P = ${fmt(offset, 3)} m (K_I = 0)`, hoverinfo: "skip" });
+  const layout = baseLayout(`Disturbance response (F_dist = ${Fd} N, r = 0)`, "time [sec]", "position x(t) [m]");
+  layout.xaxis.range = [0, T];
+  layout.yaxis.range = rangeOf([A.dist.x, [0, Number.isFinite(offset) ? offset : 0]], 1e3);
+  Plotly.react("plotDist", traces, layout, PLOT_CONFIG);
+}
+
+/* =========================================================================
+ * 7. Update loop (coalesces rapid slider events into one redraw per frame)
+ * ========================================================================= */
+let latest = null, pending = false;
+function scheduleUpdate() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; update(); });
+}
+/** Latest analysis, recomputed now if a redraw is still queued (so clicks never read stale numbers). */
+function fresh() {
+  if (pending || !latest) { pending = false; update(); }
+  return latest;
+}
+function update() {
+  latest = analyze();
+  renderTiles(latest);
+  renderEquations(latest);
+  renderRequirements();
+  plotPoles(latest); plotStep(latest); plotThrust(latest); plotDist(latest);
+  saveSoon();                            // remember tuner settings
+  return latest;
+}
+
+/* =========================================================================
+ * 8. Problems: prompts, answers, captures, uploads (saved in localStorage)
+ * ========================================================================= */
+
+// Prompts and answer labels use $...$ (inline) and $$...$$ (display) TeX.
+// mathify() renders them with KaTeX on screen; texToPlain() makes PDF text.
+const QUESTIONS = [
+  { id: "q1", title: "P only", nav: "P only", sub: "K<sub>I</sub> = K<sub>D</sub> = 0",
+    prompt: "Set $K_I = K_D = 0$. Find a $K_P$ that reaches the position target. What overshoot and settling time do you get, " +
+            "and what is the steady-state offset under the constant disturbance $F_{dist}$? Show that the offset is $F_{dist}/K_P$.",
+    answers: [["a", "a) Your $K_P$, overshoot and settling time"],
+              ["b", "b) Steady-state offset under $F_{dist}$, and why it equals $F_{dist}/K_P$"]],
+    tuner: true, upload: true },
+  { id: "q2", title: "Add D", nav: "Add D", sub: "K<sub>P</sub> + K<sub>D</sub>",
+    prompt: "Add $K_D$. With $K_D$ added, what happens to overshoot and settling time? " +
+            "Explain in terms of damping what $K_D$ does physically for a boat.",
+    answers: [["a", "a) Your $K_P$, $K_D$ and the change in overshoot and settling time"],
+              ["b", "b) What $K_D$ does physically (damping)"]],
+    tuner: true },
+  { id: "q3", title: "Add I", nav: "Add I", sub: "K<sub>P</sub> + K<sub>I</sub> + K<sub>D</sub>",
+    prompt: "Add $K_I$. With $K_I$ added, what happens to the steady-state offset? Why does integral action remove it?",
+    answers: [["a", "a) Your gains and the steady-state offset"],
+              ["b", "b) Why integral action removes the offset"]],
+    tuner: true },
+  { id: "q4", title: "Stability limit", nav: "Stability limit", sub: "Routh–Hurwitz on K<sub>I</sub>",
+    prompt: "Using the characteristic polynomial $$m s^3 + (d + K_D) s^2 + K_P s + K_I$$ show that $K_I < (d + K_D) K_P / m$. " +
+            "Raise $K_I$ past that value in the app. What do the poles do, and what does the step response look like?",
+    answers: [["a", "a) Derivation of the bound (or upload it below)"],
+              ["b", "b) Your $K_P$, $K_D$, the bound, and what the poles do past it"],
+              ["c", "c) The step response past the bound"]],
+    tuner: true, upload: true },
+  { id: "q5", title: "Thrust limit", nav: "Thrust limit", sub: "F<sub>max</sub> ≈ 3.6 kN",
+    prompt: "Find a gain set that meets the specs but demands more than the thrust limit $F_{max}$. " +
+            "What is the peak thrust? What changes when the limit is enforced?",
+    hint: "Use the <b>thrust limit</b> checkbox under TEST INPUTS to compare the boat with and without the limit, and capture a figure for each.",
+    answers: [["a", "a) Your gains and the peak commanded thrust"],
+              ["b", "b) What changes when the limit is enforced"]],
+    tuner: true },
+  { id: "q6", title: "Windup", nav: "Windup", sub: "anti-windup on / off",
+    prompt: "With the thrust limit on, use a large step $r$ and a large $K_I$. Describe the overshoot with and without anti-windup, " +
+            "and explain why windup happens.",
+    hint: "Use the <b>anti-windup</b> checkbox under TEST INPUTS, and capture a figure with it on and with it off.",
+    answers: [["a", "a) Your $r$ and gains, and the overshoot with and without anti-windup"],
+              ["b", "b) Why windup happens"]],
+    tuner: true },
+  { id: "q7", title: "Dominant-pole design", nav: "Dominant-pole design", sub: "ζ, ω<sub>n</sub>, p<sub>3</sub> → gains",
+    prompt: "Choose a damping ratio $\\zeta$, natural frequency $\\omega_n$, and third-pole location $p_3$. Compute $K_P$, $K_I$, $K_D$ " +
+            "from them by matching the characteristic polynomial $$m\\,(s^2 + 2\\zeta\\omega_n s + \\omega_n^2)(s + p_3) = m s^3 + (d + K_D) s^2 + K_P s + K_I$$ " +
+            "Check them in the app.",
+    answers: [["a", "a) Why you chose these $\\zeta$, $\\omega_n$, $p_3$, and your calculation (or upload it below)"],
+              ["b", "b) Does the design meet the specs? What did you adjust?"]],
+    extra: "q7", tuner: true, upload: true },
+  { id: "q8", title: "Compare", nav: "Compare", sub: "P vs PD vs PID",
+    prompt: "Put your best P, PD, and PID designs side by side in a table: overshoot, settling time, steady-state offset, peak thrust. " +
+            "Which would you pick for the boat, and why?",
+    hint: "Set each design in the tuner, then press LOAD FROM TUNER on its row. The offset column is x(t) at the end of the disturbance test.",
+    answers: [["a", "Which design would you pick for the boat, and why?"]],
+    extra: "q8", tuner: true },
+  { id: "q9", title: "Reflect", nav: "Reflect", sub: "what the model leaves out",
+    prompt: "Name one thing this model leaves out (for example sway, heading, or quadratic drag) and say how it could change your design.",
+    answers: [["a", "a) What the model leaves out"], ["b", "b) How it could change your design"]] },
+];
+const COMPARE_ROWS = ["P", "PD", "PID"];
+const Q7_FIELDS = [["zeta", "ζ"], ["wn", "ω<sub>n</sub> [rad/s]"], ["p3", "p<sub>3</sub> [1/s]"],
+                   ["Kp", "K<sub>P</sub> [N/m]"], ["Ki", "K<sub>I</sub> [N/(m·s)]"], ["Kd", "K<sub>D</sub> [N·s/m]"]];
+
+function mathify(s) {
+  const k = (tex, display) => katex.renderToString(tex, { displayMode: display, throwOnError: false });
+  return s.replace(/\$\$([^$]+)\$\$/g, (_, t) => k(t, true)).replace(/\$([^$]+)\$/g, (_, t) => k(t, false));
+}
+function texToPlain(s) {
+  return s.replace(/\$\$?/g, "")
+    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+    // Greek letters become words with spaces around them, so "2\zeta\omega_n" reads "2 zeta omega_n"
+    .replace(/\\zeta/g, " zeta ").replace(/\\omega/g, " omega").replace(/\\le/g, "<=")
+    .replace(/\\[,;!]/g, " ").replace(/[{}]/g, "").replace(/\\/g, "")
+    .replace(/ {2,}/g, " ").replace(/\( /g, "(").replace(/ ([,.)_])/g, "$1");
+}
+
+/** Builds the nav buttons and one section per problem. */
+function renderProblems() {
+  const nav = $("problemNav"), host = $("problems");
+  QUESTIONS.forEach((q, i) => {
+    const n = i + 1;
+    nav.insertAdjacentHTML("beforeend",
+      `<p class="label">PROBLEM ${n}</p><button class="nav-btn" data-part="${q.id}">${q.nav}<small>${q.sub}</small></button>`);
+    const answers = q.answers.map(([k, label]) => `
+      <h4 class="part-title">${mathify(label)}</h4>
+      <div class="reflection-box"><textarea data-save="${q.id}${k}" aria-label="Problem ${n} ${k}"></textarea></div>`).join("");
+    const extra = q.extra === "q7" ? `
+      <div class="req-box">
+        <div class="field-row">
+          ${Q7_FIELDS.map(([k, label]) => `<div><label>${label}</label><input type="number" step="any" data-save="q7${k}"></div>`).join("")}
+          <button class="run-btn small" id="q7check">CHECK IN APP</button>
+        </div>
+        <div class="match-banner" id="q7banner" hidden></div>
+      </div>` : "";
+    const compare = q.extra === "q8" ? `<table class="cmp" id="cmpTable"></table>` : "";
+    const capture = q.tuner ? `
+      <div class="cap-row"><button class="run-btn small" data-capture="${q.id}">CAPTURE FIGURE</button>
+        <span class="cap-status" id="capstat-${q.id}"></span></div>
+      <div class="cap-list" id="caps-${q.id}"></div>` : "";
+    const upload = q.upload ? `
+      <h4 class="part-title">Hand calculations (photos)</h4>
+      <div class="upload-block">
+        <input type="file" accept="image/*" multiple data-upload="${q.id}">
+        <div class="thumbs" id="thumbs-${q.id}"></div>
+        <p class="err" id="uperr-${q.id}"></p>
+      </div>` : "";
+    host.insertAdjacentHTML("beforeend", `
+      <section id="part-${q.id}" hidden><div class="wrap">
+        <div class="prompt">
+          <h3 class="problem-title">Problem ${n}: ${q.title}</h3>
+          <p class="text">${mathify(q.prompt)}</p>
+          ${q.hint ? `<div class="note-box">${q.hint}</div>` : ""}
+          ${extra}
+        </div>
+        ${q.tuner ? `<div class="tuner-slot"></div>` : ""}
+        ${capture}
+        <div class="prompt">${compare}${answers}${upload}</div>
+      </div></section>`);
+  });
+}
+
+/* ---- Saved work. Off in self-test mode so tests never touch a student's answers. ---- */
+let STORE = { form: "obrudder-surge-form-v1", caps: "obrudder-surge-caps-v1", imgs: "obrudder-surge-imgs-v1" };
+let storageOn = true;
+let captures = {};      // problem id -> [{ img, caption }]
+let uploads = {};       // problem id -> [{ img, w, h }]
+let compareRows = {};   // "P" | "PD" | "PID" -> metrics row
+const TUNER_KEYS = ["mode", "Kp", "Ki", "Kd", "zeta", "wn", "p3", "r", "Fdist", "Tend",
+                    "specOS", "specTs", "specF", "limitOn", "antiWindup"];
+let saveTimer = null;
+
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveForm, 300); }
+function saveForm() {
+  if (!storageOn) return;
+  const fields = {};
+  document.querySelectorAll("[data-save]").forEach(el => { fields[el.dataset.save] = el.value; });
+  const tuner = Object.fromEntries(TUNER_KEYS.map(k => [k, state[k]]));
+  try { localStorage.setItem(STORE.form, JSON.stringify({ fields, compare: compareRows, tuner })); } catch { /* storage full or blocked */ }
+}
+/** Images can exceed the ~5 MB localStorage quota; returns false if they could not be saved. */
+function saveImages(key, obj) {
+  if (!storageOn) return true;
+  try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch { return false; }
+}
+function loadSaved() {
+  if (!storageOn) return;
+  const read = key => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
+  const form = read(STORE.form);
+  if (form) {
+    for (const [k, v] of Object.entries(form.fields || {})) {
+      const el = document.querySelector(`[data-save="${k}"]`);
+      if (el) el.value = v;
+    }
+    compareRows = form.compare || {};
+    // JSON turns Infinity (never settled) into null; restore it.
+    for (const r of Object.values(compareRows)) for (const k of ["os", "ts", "peak"]) if (r[k] === null) r[k] = Infinity;
+    for (const k of TUNER_KEYS) if (form.tuner && k in form.tuner) state[k] = form.tuner[k];
+  }
+  captures = read(STORE.caps) || {};
+  uploads = read(STORE.imgs) || {};
+}
+function clearAll() {
+  if (!confirm("Clear all answers, captured figures and uploaded photos saved in this browser?")) return;
+  Object.values(STORE).forEach(k => localStorage.removeItem(k));
+  document.querySelectorAll("[data-save]").forEach(el => { el.value = ""; });
+  captures = {}; uploads = {}; compareRows = {};
+  renderCaptures(); renderUploads(); renderCompare();
+  $("pdfStatus").textContent = "Cleared.";
+}
+
+/* ---- CAPTURE FIGURE: the four tuner plots as one image, with a caption ---- */
+function captionText(A) {
+  const { Kp, Ki, Kd } = A.g;
+  return `Kp = ${num(Kp)}, Ki = ${num(Ki)}, Kd = ${num(Kd)} | r = ${state.r} m, F_dist = ${state.Fdist} N | ${settingsLabel()} | ` +
+         `OS = ${fmt(A.metrics.overshoot, 3)} %, ts = ${fmt(A.metrics.settling, 3)} s, peak |F_cmd| = ${fmt(A.peakCmd, 4)} N, ` +
+         `x(${state.Tend} s) under F_dist = ${fmt(A.xEndDist, 3)} m`;
+}
+const CAP_W = 800, CAP_H = 460;   // size of each plot inside the 2x2 capture
+async function captureFigure(qid) {
+  const A = fresh();                        // caption and plots must describe the same gains
+  const ids = ["plotStep", "plotThrust", "plotPoles", "plotDist"];
+  const pngs = await Promise.all(ids.map(id => Plotly.toImage(id, { format: "png", width: CAP_W, height: CAP_H })));
+  const canvas = Object.assign(document.createElement("canvas"), { width: 2 * CAP_W, height: 2 * CAP_H });
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = C.panel; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await Promise.all(pngs.map((src, i) => new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => { ctx.drawImage(im, (i % 2) * CAP_W, Math.floor(i / 2) * CAP_H); resolve(); };
+    im.onerror = reject;
+    im.src = src;
+  })));
+  (captures[qid] ||= []).push({ img: canvas.toDataURL("image/jpeg", 0.85), caption: captionText(A) });
+  const saved = saveImages(STORE.caps, captures);
+  renderCaptures();
+  const status = $(`capstat-${qid}`);
+  if (status) status.textContent = saved ? "Figure captured." : "Captured, but browser storage is full: export the PDF before closing.";
+}
+function renderCaptures() {
+  const item = (c, qid, i, label) => `<div class="cap-item"><button class="x-btn" data-rm-cap="${qid}:${i}" title="Remove">✕</button>
+    <img src="${c.img}" alt="Captured tuner plots"><div class="cap-text">${label}${c.caption}</div></div>`;
+  for (const q of QUESTIONS) {
+    const el = $(`caps-${q.id}`);
+    if (el) el.innerHTML = (captures[q.id] || []).map((c, i) => item(c, q.id, i, "")).join("");
+  }
+  const all = QUESTIONS.flatMap((q, n) => (captures[q.id] || []).map((c, i) => item(c, q.id, i, `<b>Problem ${n + 1}</b> · `)));
+  $("capListAll").innerHTML = all.length ? all.join("") : `<span class="hint">No figures captured yet.</span>`;
+}
+
+/* ---- Photo uploads: downscaled to JPEG so they fit in storage and the PDF ---- */
+const UPLOAD_MAX_PX = 1400;
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const s = Math.min(1, UPLOAD_MAX_PX / Math.max(im.width, im.height));
+      const w = Math.round(im.width * s), h = Math.round(im.height * s);
+      const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);   // transparent PNGs -> white paper
+      ctx.drawImage(im, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve({ img: canvas.toDataURL("image/jpeg", 0.8), w, h });
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`${file.name} is not a readable image`)); };
+    im.src = url;
+  });
+}
+async function handleUpload(input) {
+  const qid = input.dataset.upload, err = $(`uperr-${qid}`);
+  err.textContent = "";
+  for (const file of input.files) {
+    try { (uploads[qid] ||= []).push(await shrinkImage(file)); }
+    catch (e) { err.textContent = e.message; }
+  }
+  input.value = "";
+  if (!saveImages(STORE.imgs, uploads)) err.textContent = "Browser storage is full: these photos will be in the PDF but are not saved if you reload.";
+  renderUploads();
+}
+function renderUploads() {
+  for (const q of QUESTIONS) {
+    const el = $(`thumbs-${q.id}`);
+    if (el) el.innerHTML = (uploads[q.id] || []).map((u, i) =>
+      `<div class="thumb"><button class="x-btn" data-rm-img="${q.id}:${i}" title="Remove">✕</button><img src="${u.img}" alt="Uploaded work"></div>`).join("");
+  }
+}
+
+/* ---- Problem 7: check hand-computed gains against the polynomial match ---- */
+function checkQ7() {
+  const v = k => parseFloat(document.querySelector(`[data-save="q7${k}"]`).value);
+  const des = { zeta: v("zeta"), wn: v("wn"), p3: v("p3") }, mine = { Kp: v("Kp"), Ki: v("Ki"), Kd: v("Kd") };
+  const banner = $("q7banner");
+  banner.hidden = false;
+  if ([...Object.values(des), ...Object.values(mine)].some(x => !Number.isFinite(x))) {
+    banner.className = "match-banner no-match";
+    banner.textContent = "Fill in all six values first.";
+    return;
+  }
+  const app = gainsFromPoles(des);
+  const close = (a, b) => Math.abs(a - b) <= 0.01 * Math.max(Math.abs(b), 1);   // within 1 %
+  const bad = ["Kp", "Ki", "Kd"].filter(k => !close(mine[k], app[k]));
+  banner.className = `match-banner ${bad.length ? "no-match" : "match"}`;
+  banner.innerHTML = bad.length
+    ? `✗ NO MATCH for ${bad.join(", ")}. From your ζ, ω<sub>n</sub>, p<sub>3</sub> the polynomial match gives K<sub>P</sub> = ${num(app.Kp)}, ` +
+      `K<sub>I</sub> = ${num(app.Ki)}, K<sub>D</sub> = ${num(app.Kd)}. Your gains are loaded into the tuner.`
+    : `✓ MATCH: your gains agree with the polynomial match (within 1%). They are loaded into the tuner.`;
+  Object.assign(state, mine);
+  state.mode = "manual";
+  setMode("manual");
+}
+
+/* ---- Problem 8: P / PD / PID comparison table ---- */
+function loadCompareRow(name) {
+  const A = fresh(), { Kp, Ki, Kd } = A.g;
+  compareRows[name] = { Kp, Ki, Kd, os: A.metrics.overshoot, ts: A.metrics.settling, off: A.xEndDist,
+                        T: state.Tend, peak: A.peakCmd, settings: settingsLabel() };
+  renderCompare(); saveSoon();
+}
+/** Flags a row whose gains don't fit its label (e.g. a "P" row with K_D > 0). */
+function compareWarning(name, row) {
+  if (name === "P" && (row.Ki !== 0 || row.Kd !== 0)) return "P row should have Ki = Kd = 0";
+  if (name === "PD" && (row.Ki !== 0 || row.Kd <= 0)) return "PD row should have Ki = 0, Kd > 0";
+  if (name === "PID" && row.Ki <= 0) return "PID row should have Ki > 0";
+  return "";
+}
+function renderCompare() {
+  const el = $("cmpTable");
+  if (!el) return;
+  const head = `<tr><th>Design</th><th>K<sub>P</sub></th><th>K<sub>I</sub></th><th>K<sub>D</sub></th><th>M<sub>O</sub> [%]</th>
+    <th>t<sub>s</sub> [s]</th><th>offset x(T) [m]</th><th>peak |F<sub>cmd</sub>| [N]</th><th></th></tr>`;
+  const rows = COMPARE_ROWS.map(name => {
+    const r = compareRows[name];
+    const cells = r
+      ? [num(r.Kp), num(r.Ki), num(r.Kd), fmt(r.os, 3), fmt(r.ts, 3), fmt(r.off, 3), fmt(r.peak, 4)].map(c => `<td>${c}</td>`).join("")
+      : `<td colspan="7" style="color:var(--muted)">—</td>`;
+    const warn = r ? compareWarning(name, r) : "";
+    return `<tr><th>${name}</th>${cells}<td><button class="run-btn small secondary" data-load-row="${name}">LOAD FROM TUNER</button></td></tr>` +
+      (warn ? `<tr><td class="warn" colspan="9">⚠ ${warn}</td></tr>` : "");
+  }).join("");
+  el.innerHTML = head + rows;
+}
+
+/* =========================================================================
+ * 9. PDF export: every problem (answers, captures, uploads), then the final tuner state
+ * ========================================================================= */
+const ASCII_MAP = { "−": "-", "∞": "inf", "ζ": "zeta", "ω": "omega", "σ": "sigma", "η": "eta", "Δ": "Delta",
+  "≤": "<=", "≥": ">=", "≈": "~", "→": "->", "–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", "•": "-", "✓": "OK", "✗": "X" };
+/** jsPDF's core fonts are Latin-1 only: map common symbols, replace the rest with "?". */
+function ascii(s) { return String(s).replace(/[^\x00-\xFF]/g, ch => ASCII_MAP[ch] ?? "?"); }
+
+/** Small layout helper: wrapped paragraphs and images with automatic page breaks. */
+function pdfWriter(doc) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 16;
+  const w = { doc, M, CW: W - 2 * M, y: 18 };
+  w.newPage = () => { doc.addPage(); w.y = 18; };
+  w.ensure = h => { if (w.y + h > H - M) w.newPage(); };
+  w.gap = mm => { w.y += mm; };
+  w.para = (s, size = 10, style = "normal", grey = 0) => {
+    doc.setFont("helvetica", style); doc.setFontSize(size); doc.setTextColor(grey);
+    const lh = size * 0.42 + 1.2;
+    for (const ln of doc.splitTextToSize(ascii(s), w.CW)) { w.ensure(lh); doc.text(ln, M, w.y); w.y += lh; }
+    doc.setTextColor(0);
+  };
+  w.image = (src, kind, wPx, hPx, maxH) => {
+    let iw = w.CW, ih = w.CW * hPx / wPx;
+    if (ih > maxH) { ih = maxH; iw = ih * wPx / hPx; }
+    w.ensure(ih + 2);
+    doc.addImage(src, kind, M, w.y, iw, ih, undefined, "FAST");   // FAST = deflate; keeps the file small
+    w.y += ih + 3;
+  };
+  /** Fixed-column table; `cols` are x offsets in mm from the left margin. */
+  w.table = (cols, header, rows) => {
+    doc.setFontSize(9);
+    w.ensure(12);
+    doc.setFont("helvetica", "bold"); header.forEach((h, i) => doc.text(ascii(h), M + cols[i], w.y));
+    w.y += 2; doc.setDrawColor(180); doc.line(M, w.y, M + w.CW, w.y); w.y += 4.5;
+    doc.setFont("helvetica", "normal");
+    for (const r of rows) { w.ensure(5); r.forEach((c, i) => doc.text(ascii(c), M + cols[i], w.y)); w.y += 5; }
+  };
+  return w;
+}
+
+async function buildPdf() {
+  const A = fresh();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "mm", format: "letter" });
+  const w = pdfWriter(doc);
+  const field = id => (document.querySelector(`[data-save="${id}"]`)?.value || "").trim();
+
+  w.para("Oh B-Rudder: Surge PID Control (M&AE 3260)", 15, "bold");
+  w.para(`NetID: ${field("netid") || "-"}   |   Group: ${field("groupIds") || "-"}   |   ${new Date().toLocaleString()}`, 9);
+  w.gap(3);
+  w.para(`Boat (shared/params.m): m = ${BOAT.m} kg, d = ${BOAT.d.toFixed(1)} N*s/m, F_max = ${BOAT.F_max.toFixed(0)} N, F_dist = ${BOAT.F_dist} N. ` +
+         `Plant X/F = 1/(m s^2 + d s); control F = Kp e + Ki int(e) dt - Kd x'.`, 9);
+  w.para(`Specs: OS < ${state.specOS} %, ts (2%) < ${state.specTs} s, peak |F_cmd| <= ${state.specF} N.`, 9);
+
+  QUESTIONS.forEach((q, i) => {
+    if (i > 0) w.newPage(); else w.gap(4);
+    w.para(`Problem ${i + 1}: ${q.title}`, 13, "bold");
+    w.para(texToPlain(q.prompt), 9.5, "italic", 80);
+    w.gap(2);
+    if (q.extra === "q7") {
+      w.para(`Chosen: zeta = ${field("q7zeta") || "-"}, wn = ${field("q7wn") || "-"} rad/s, p3 = ${field("q7p3") || "-"} 1/s  ->  ` +
+             `Kp = ${field("q7Kp") || "-"}, Ki = ${field("q7Ki") || "-"}, Kd = ${field("q7Kd") || "-"}`, 10, "bold");
+      w.gap(2);
+    }
+    if (q.extra === "q8") {
+      const rows = COMPARE_ROWS.map(name => {
+        const r = compareRows[name];
+        return r ? [name, num(r.Kp), num(r.Ki), num(r.Kd), fmt(r.os, 3), fmt(r.ts, 3), fmt(r.off, 3), fmt(r.peak, 4)]
+                 : [name, "-", "-", "-", "-", "-", "-", "-"];
+      });
+      w.table([0, 18, 40, 60, 82, 104, 126, 156],
+        ["Design", "Kp", "Ki", "Kd", "OS [%]", "ts [s]", "offset [m]", "peak |F_cmd| [N]"], rows);
+      w.para("Offset = x at the end of the disturbance test.", 8, "normal", 90);
+      w.gap(3);
+    }
+    for (const [k, label] of q.answers) {
+      w.para(texToPlain(label), 10.5, "bold");
+      w.para(field(`${q.id}${k}`) || "(no answer)", 10);
+      w.gap(3);
+    }
+    for (const c of captures[q.id] || []) {
+      w.image(c.img, "JPEG", 2 * CAP_W, 2 * CAP_H, 110);
+      w.para(c.caption, 8, "normal", 80);
+      w.gap(3);
+    }
+    if ((uploads[q.id] || []).length) w.para("Uploaded work", 10.5, "bold");
+    for (const u of uploads[q.id] || []) w.image(u.img, "JPEG", u.w, u.h, 150);
+  });
+
+  // Final tuner state: gains, polynomial, poles, spec table, then the four plots.
+  w.newPage();
+  const { Kp, Ki, Kd } = A.g;
+  w.para("Final tuner state", 13, "bold");
+  w.para(`Kp = ${num(Kp)} N/m,  Ki = ${num(Ki)} N/(m*s),  Kd = ${num(Kd)} N*s/m   (${settingsLabel()})`);
+  w.para(`Test: step r = ${state.r} m; disturbance F_dist = ${state.Fdist} N at r = 0; ${state.Tend} s simulated (RK4, dt = ${DT} s)`);
+  w.para(`Characteristic polynomial: ${num(BOAT.m)} s^3 + ${num(BOAT.d + Kd)} s^2 + ${num(Kp)} s + ${num(Ki)}`);
+  w.para(`Routh bound: Ki < (d + Kd) Kp / m = ${num(A.rh.KiMax)}  ->  ${A.rh.stable ? "stable" : (A.rh.marginal ? "marginal (Ki = 0)" : "UNSTABLE")}`);
+  w.para(`Poles [rad/s]: ${A.poles.map(fmtRoot).join(",  ")}`);
+  w.gap(2);
+  w.table([0, 70, 110, 150], ["Spec", "Required", "Achieved", "Result"],
+    A.specs.map(s => [s.name, `${s.op} ${s.limit} ${s.unit}`, `${fmt(s.value, 4)} ${s.unit}`, s.pass ? "PASS" : "FAIL"]));
+  w.gap(3);
+  for (const id of ["plotStep", "plotThrust", "plotPoles", "plotDist"]) {
+    const png = await Plotly.toImage(id, { format: "png", width: 1000, height: 560, scale: 2 });
+    w.image(png, "PNG", 1000, 560, 110);
+  }
+  return doc;
+}
+
+async function exportPdf() {
+  const btn = $("pdfBtn");
+  btn.disabled = true; $("pdfStatus").textContent = "Building PDF…";
+  try {
+    const doc = await buildPdf();
+    const id = (document.querySelector('[data-save="netid"]')?.value || "").trim().replace(/[^\w-]/g, "");
+    doc.save(`surge_pid_${id ? id + "_" : ""}${new Date().toISOString().slice(0, 10)}.pdf`);
+    $("pdfStatus").textContent = "PDF saved.";
+  } catch (err) {
+    $("pdfStatus").textContent = "PDF export failed: " + err.message;
+    console.error(err);
+  } finally { btn.disabled = false; }
+}
+
+/* =========================================================================
+ * 10. Self-test (?selftest): numerical checks against known values
+ * ========================================================================= */
+async function selfTest() {
+  const results = [];
+  const check = (name, ok, detail) => results.push(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  [" + detail + "]" : ""}`);
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+  // Constants vs MATLAB params() (R2026a): F_max = 3616.5049, d = 175.5585
+  check("F_max matches params.m", near(BOAT.F_max, 3616.5049, 1e-3), BOAT.F_max.toFixed(4));
+  check("d matches params.m", near(BOAT.d, 175.5585, 1e-3), BOAT.d.toFixed(4));
+
+  // Default design vs MATLAB port of boat_sim.m simulate + step_metrics (R2026a): OS 7.3175 %, ts 12.42 s
+  const A = update();
+  check("default overshoot = MATLAB", near(A.metrics.overshoot, 7.3175, 1e-3), fmt(A.metrics.overshoot, 4) + " %");
+  check("default settling = MATLAB", near(A.metrics.settling, 12.42, 1e-6), fmt(A.metrics.settling, 4) + " s");
+  check("default peak thrust = Kp r", near(A.peakCmd, 700 * 5, 1e-6), fmt(A.peakCmd, 5) + " N");
+  check("default design passes all specs", A.specs.every(s => s.pass) && A.rh.stable);
+
+  // Roots: product/sum match polynomial coefficients (Vieta) for the default gains
+  const [a3, a2, a1, a0] = A.coeffs;
+  const sumRe = A.poles.reduce((s, p) => s + p.re, 0);
+  check("pole sum = -(d+Kd)/m", near(sumRe, -a2 / a3, 1e-9), fmt(sumRe, 6));
+  const prodMag = A.poles.reduce((s, p) => s * Math.hypot(p.re, p.im), 1);
+  check("|pole product| = Ki/m", near(prodMag, a0 / a3, 1e-9), fmt(prodMag, 6));
+
+  // Routh bound agrees with the root locations just below / above the bound
+  const g0 = { Kp: 700, Kd: 1500 };
+  const KiMax = routh({ ...g0, Ki: 1 }).KiMax;
+  const maxRe = Ki => Math.max(...polyRoots(charPoly({ ...g0, Ki })).map(p => p.re));
+  check("Routh: Ki = 0.99 KiMax stable", maxRe(0.99 * KiMax) < 0 && routh({ ...g0, Ki: 0.99 * KiMax }).stable, fmt(maxRe(0.99 * KiMax), 4));
+  check("Routh: Ki = 1.01 KiMax unstable", maxRe(1.01 * KiMax) > 0 && !routh({ ...g0, Ki: 1.01 * KiMax }).stable, fmt(maxRe(1.01 * KiMax), 4));
+
+  // Pole design: the computed gains put the poles where requested
+  const des = { zeta: 0.7, wn: 0.4, p3: 0.8 };
+  const pd = polyRoots(charPoly(gainsFromPoles(des)));
+  const wantRe = -des.zeta * des.wn, wantIm = des.wn * Math.sqrt(1 - des.zeta ** 2);
+  check("pole design: real pole at -p3", pd.some(p => p.im === 0 && near(p.re, -des.p3, 1e-8)));
+  check("pole design: complex pair", pd.some(p => near(p.re, wantRe, 1e-8) && near(Math.abs(p.im), wantIm, 1e-8)));
+
+  // Disturbance: Ki = 0 leaves offset F_dist/Kp; Ki > 0 removes it
+  const pdOnly = simulate({ Kp: 700, Ki: 0, Kd: 1500, r: 0, Fd: 200, Tend: 120, Fmax: BOAT.F_max, useLimit: true });
+  const xEndPD = pdOnly.x[pdOnly.x.length - 1];
+  check("PD disturbance offset = F_dist/Kp", near(xEndPD, 200 / 700, 1e-4), fmt(xEndPD, 5) + " m");
+  const pid = simulate({ Kp: 700, Ki: 100, Kd: 1500, r: 0, Fd: 200, Tend: 200, Fmax: BOAT.F_max, useLimit: true });
+  check("PID disturbance offset -> 0", Math.abs(pid.x[pid.x.length - 1]) < 1e-3, fmt(pid.x[pid.x.length - 1], 3) + " m");
+
+  // Saturation and anti-windup: a large-gain case vs MATLAB port of boat_sim.m simulate
+  const sat = simulate({ Kp: 2000, Ki: 100, Kd: 3000, r: 10, Fd: 0, Tend: 90, Fmax: BOAT.F_max, useLimit: true });
+  const satM = stepMetrics(sat.t, sat.x, 10);
+  check("saturated: applied |F| <= F_max", peakAbs(sat.F) <= BOAT.F_max + 1e-9, fmt(peakAbs(sat.F), 5));
+  check("saturated: OS = MATLAB 5.3923 %", near(satM.overshoot, 5.3923, 1e-3), satM.overshoot.toFixed(4));
+  check("saturated: ts = MATLAB 16.00 s", near(satM.settling, 16.0, 1e-6), satM.settling.toFixed(2));
+  check("saturated: x(90) = MATLAB 10.003523", near(sat.x[sat.x.length - 1], 10.003523, 1e-5), sat.x[sat.x.length - 1].toFixed(6));
+
+  // Anti-windup on vs off, vs MATLAB port of boat_sim.m with and without clamping (R2026a)
+  const wind = aw => {
+    const s = simulate({ Kp: 700, Ki: 100, Kd: 1500, r: 30, Fd: 0, Tend: 120, Fmax: BOAT.F_max, useLimit: true, antiWindup: aw });
+    return stepMetrics(s.t, s.x, 30);
+  };
+  const on = wind(true), off = wind(false);
+  check("windup case, AW on: OS = MATLAB 15.3874 %", near(on.overshoot, 15.3874, 1e-3), on.overshoot.toFixed(4));
+  check("windup case, AW on: ts = MATLAB 16.42 s", near(on.settling, 16.42, 1e-6), on.settling.toFixed(2));
+  check("windup case, AW off: OS = MATLAB 64.2438 %", near(off.overshoot, 64.2438, 1e-3), off.overshoot.toFixed(4));
+  check("windup case, AW off: ts = MATLAB 23.98 s", near(off.settling, 23.98, 1e-6), off.settling.toFixed(2));
+  const sat2 = simulate({ Kp: 2000, Ki: 100, Kd: 3000, r: 10, Fd: 0, Tend: 90, Fmax: BOAT.F_max, useLimit: true, antiWindup: false });
+  check("saturated, AW off: OS = MATLAB 14.2935 %", near(stepMetrics(sat2.t, sat2.x, 10).overshoot, 14.2935, 1e-3));
+
+  // Problem pages
+  check("9 problem pages and nav buttons", QUESTIONS.every(q => $(`part-${q.id}`)) &&
+    document.querySelectorAll("#problemNav .nav-btn").length === 9);
+  check("prompts with math rendered by KaTeX", QUESTIONS.filter(q => q.prompt.includes("$"))
+    .every(q => $(`part-${q.id}`).querySelector(".prompt .katex")));
+  showPart("q4");
+  check("tuner moves into Problem 4", $("part-q4").contains($("tunerApp")) && !$("part-q4").hidden);
+  showPart("tuner");
+  check("tuner moves back to the tuner page", $("part-tuner").contains($("tunerApp")));
+
+  // Toggle wiring: unchecking anti-windup in the UI changes the simulated boat
+  state.Ki = 100; state.r = 30;
+  $("antiWindup").checked = false; $("antiWindup").dispatchEvent(new Event("change"));
+  await new Promise(r => requestAnimationFrame(r));
+  check("anti-windup checkbox -> OS = MATLAB 64.2438 %", near(latest.metrics.overshoot, 64.2438, 1e-3), fmt(latest.metrics.overshoot, 5));
+  Object.assign(state, { Ki: DEFAULTS.Ki, r: DEFAULTS.r, antiWindup: true }); syncInputs(); update();
+
+  // Capture, Problem 7 check, Problem 8 table
+  await captureFigure("q1");
+  check("capture stored as JPEG with caption", captures.q1?.length === 1 && captures.q1[0].img.startsWith("data:image/jpeg") &&
+    captures.q1[0].caption.includes("Kp = 700"));
+  const setQ7 = vals => Object.entries(vals).forEach(([k, v]) => { document.querySelector(`[data-save="q7${k}"]`).value = v; });
+  const g7 = gainsFromPoles({ zeta: 0.7, wn: 0.4, p3: 0.8 });
+  setQ7({ zeta: 0.7, wn: 0.4, p3: 0.8, Kp: g7.Kp.toFixed(1), Ki: g7.Ki.toFixed(2), Kd: g7.Kd.toFixed(1) });
+  checkQ7();
+  check("Problem 7: correct gains -> MATCH", $("q7banner").classList.contains("match"), $("q7banner").textContent.slice(0, 40));
+  setQ7({ Kp: (g7.Kp * 1.2).toFixed(1) });
+  checkQ7();
+  check("Problem 7: wrong Kp -> NO MATCH", $("q7banner").classList.contains("no-match"));
+  Object.assign(state, { Kp: DEFAULTS.Kp, Ki: DEFAULTS.Ki, Kd: DEFAULTS.Kd }); syncInputs(); update();
+  loadCompareRow("PID");
+  check("Problem 8: row loads tuner metrics", near(compareRows.PID.os, latest.metrics.overshoot, 1e-12) &&
+    near(compareRows.PID.peak, 3500, 1e-6) && !compareWarning("PID", compareRows.PID));
+  check("Problem 8: P row with Kd > 0 is flagged", compareWarning("P", compareRows.PID) !== "");
+
+  // Save / restore round trip, on throwaway keys so real saved work is untouched
+  const realStore = STORE;
+  STORE = { form: "obrudder-selftest-form", caps: "obrudder-selftest-caps", imgs: "obrudder-selftest-imgs" };
+  storageOn = true;
+  const box = document.querySelector('[data-save="q3b"]');
+  box.value = "self-test answer"; saveForm(); box.value = "";
+  loadSaved();
+  check("answers saved and restored", box.value === "self-test answer");
+  Object.values(STORE).forEach(k => localStorage.removeItem(k));
+  STORE = realStore; storageOn = false;
+
+  // Full PDF: header page + 8 more problem pages + final state; answers and capture included
+  try {
+    const doc = await buildPdf();
+    const size = doc.output("arraybuffer").byteLength;
+    const pages = doc.getNumberOfPages();
+    check("PDF builds with problems + capture", pages >= 11 && size > 100000, `${pages} pages, ${size} bytes`);
+  } catch (err) { check("PDF builds", false, err.message); }
+  box.value = ""; captures = {}; compareRows = {}; renderCaptures(); renderCompare();
+
+  $("selftestCard").hidden = false;
+  const fails = results.filter(r => r.startsWith("FAIL")).length;
+  $("selftest").textContent = `SELFTEST ${fails === 0 ? "OK" : fails + " FAILED"}\n` + results.join("\n");
+}
+
+/* =========================================================================
+ * 11. Start-up
+ * ========================================================================= */
+function start() {
+  const missing = [["Plotly", window.Plotly], ["KaTeX", window.katex], ["jsPDF", window.jspdf]]
+    .filter(([, lib]) => !lib).map(([name]) => name);
+  if (missing.length) {
+    $("libError").style.display = "block";
+    $("libError").textContent = `Could not load ${missing.join(", ")} from the CDN. This page needs an internet connection.`;
+    if (!window.Plotly || !window.katex) return;
+  }
+  const selftest = new URLSearchParams(location.search).has("selftest");
+  if (selftest) storageOn = false;     // never read or overwrite saved answers during tests
+
+  renderConstants();
+  renderStaticEquations();
+  renderProblems();
+  buildSliders();
+  bindPlainInputs();
+  loadSaved();                          // answers + last tuner settings
+  applyModeUI();
+  syncInputs();
+  renderCaptures(); renderUploads(); renderCompare();
+
+  $("modeManual").addEventListener("click", () => setMode("manual"));
+  $("modePoles").addEventListener("click", () => setMode("poles"));
+  $("resetBtn").addEventListener("click", () => {
+    Object.assign(state, { Kp: DEFAULTS.Kp, Ki: DEFAULTS.Ki, Kd: DEFAULTS.Kd, zeta: DEFAULTS.zeta, wn: DEFAULTS.wn, p3: DEFAULTS.p3 });
+    setMode("manual");
+  });
+  $("pdfBtn").addEventListener("click", exportPdf);
+  $("clearBtn").addEventListener("click", clearAll);
+  $("q7check").addEventListener("click", checkQ7);
+  document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => showPart(btn.dataset.part)));
+
+  // Delegated handlers for the generated problem pages.
+  document.addEventListener("input", e => { if (e.target.matches("[data-save]")) saveSoon(); });
+  document.addEventListener("change", e => { if (e.target.matches("[data-upload]")) handleUpload(e.target); });
+  document.addEventListener("click", e => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.capture) captureFigure(t.dataset.capture);
+    if (t.dataset.loadRow) loadCompareRow(t.dataset.loadRow);
+    if (t.dataset.rmCap || t.dataset.rmImg) {
+      const [qid, i] = (t.dataset.rmCap || t.dataset.rmImg).split(":");
+      const store = t.dataset.rmCap ? captures : uploads;
+      store[qid].splice(+i, 1);
+      if (t.dataset.rmCap) { saveImages(STORE.caps, captures); renderCaptures(); }
+      else { saveImages(STORE.imgs, uploads); renderUploads(); }
+    }
+  });
+
+  // Open the page named in the URL hash (#tuner, #q4, ...), else the intro.
+  const fromHash = location.hash.slice(1);
+  showPart(selftest ? "tuner" : (PARTS().includes(fromHash) ? fromHash : "intro"));
+  // Follow later hash changes too (typed URL, a #q4 link, browser back/forward).
+  window.addEventListener("hashchange", () => {
+    const part = location.hash.slice(1);
+    if (PARTS().includes(part)) showPart(part);
+  });
+
+  // Plotly caches text widths globally, so plots drawn before the web font loads keep
+  // too-narrow legends forever. Wait for JetBrains Mono (max 2 s) before the first draw.
+  const fontLoads = document.fonts
+    ? Promise.all(["400 11px \"JetBrains Mono\"", "600 11px \"JetBrains Mono\""].map(f => document.fonts.load(f)))
+    : Promise.resolve();
+  const timeout = new Promise(resolve => setTimeout(resolve, 2000));
+  Promise.race([fontLoads.catch(() => {}), timeout]).then(() => {
+    update();
+    if (selftest) selfTest();
+  });
+}
+
+/** All page ids, in nav order. */
+const PARTS = () => ["intro", "tuner", ...QUESTIONS.map(q => q.id), "submit"];
+
+/**
+ * Right-hand nav: show one section. Pages with a .tuner-slot get the one shared
+ * tuner moved into them, so gains and plots carry over between problems.
+ */
+function showPart(part) {
+  for (const p of PARTS()) $(`part-${p}`).hidden = p !== part;
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.part === part));
+  const slot = $(`part-${part}`).querySelector(".tuner-slot");
+  if (slot && !slot.contains($("tunerApp"))) slot.append($("tunerApp"));
+  if (slot) ["plotStep", "plotThrust", "plotPoles", "plotDist"].forEach(id => { if ($(id)._fullLayout) Plotly.Plots.resize(id); });
+  $("content").scrollTop = 0;
+  history.replaceState(null, "", `${location.search}#${part}`);
+}
+start();
+</script>
+</body>
+</html>
