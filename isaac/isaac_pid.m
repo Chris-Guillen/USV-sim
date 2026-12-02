@@ -1,47 +1,326 @@
-%% Isaac: PI / PID position control  (STARTER)
-% Oh B-Rudder (MAE 3260). The setup is done; every TODO is yours to do.
-% Skills this section shows: controller design to specs, steady-state
-% error, integral action, stability range of K_I.
-% Checklist: TEAM_GUIDE.md. Numbers: p = params() only.
+%% Isaac: PI / PID position control
+% Oh B-Rudder (MAE 3260 final group work). Position (surge) model:
 %
-% Chris's chris/chris_position_ss.m covers P and PD on the same plant,
-% so your PID with Ki = 0 should reproduce his PD numbers (a good check).
+%       m*x'' = -d*x' + F + F_dist        X/F = 1 / (m s^2 + d s)
+%
+% CONTROLLER (same structure as sim/boat_sim.m):
+%       F = Kp*(r - x) + Ki*integral(r - x) - Kd*x'
+%   P and I act on the error; D acts on the measured velocity, so a step in r
+%   causes no derivative kick. All boat numbers come from shared/params.m.
+%
+% WHAT THIS SCRIPT DOES
+%   1. Pole placement: turns target poles (zeta, wn, a) into PID gains, then
+%      rounds them to Design A.
+%   2. Design A in detail: actual closed-loop poles, zero, Ki stability limit.
+%   3. Linear analysis of three controllers (PI damped, PI stiff, PID Design A):
+%      5 m step, F_dist disturbance, phase margin, peak thrust. Detailed
+%      PASS/FAIL for Design A, then a side-by-side table and spec count.
+%   4. Nonlinear check with the thrust limit (+/- F_max) and integrator
+%      windup, anti-windup on and off, for 5 m and 40 m steps.
+%   5. Figures A1-A5 (Design A) and B1-B4 (comparison), saved to ./figures.
+%
+% Edit the specs and gains in section 0 only.
+% (Consolidated from isaac_pid_design.m and isaac_compare.m.)
 
 clear; close all; clc;
 here = fileparts(mfilename('fullpath'));
 shared_dir = fullfile(here, '..', 'shared');
 if ~exist(fullfile(shared_dir, 'params.m'), 'file')
-  error('Cannot find %s. Download the whole repo and run from its folder.', shared_dir);
+  error('isaac:missingShared', ['Cannot find the shared folder at\n  %s\n' ...
+        'This script needs the whole repo. On GitHub choose Code > Download ZIP, ' ...
+        'unzip it, and run from inside its folders.'], shared_dir);
 end
 addpath(shared_dir);
-[p, figdir] = setup_section(mfilename('fullpath'));
-s = tf('s');
+if exist('OCTAVE_VERSION', 'builtin'), pkg load control; end
+figdir = fullfile(here, 'figures');
+if ~exist(figdir, 'dir'), mkdir(figdir); end
 
-%% 1. Plant: thrust -> position
-% TODO: same surge TF as Laya's section, typed here with p.m and p.d.
-G = [];
+p = params();
+m = p.m;  d = p.d;  F_dist = p.F_dist;  F_max = p.F_max;
 
-%% 2. Specs
-% TODO: choose specs and say why they make sense for this boat.
-spec.overshoot_pct = [];
-spec.settling_s    = [];
+%% 0. Specs and controllers (edit these, not the code below)
+spec.r          = 5;          % [m]   position step command used for the checks
+spec.OS_max     = 10;         % [%]   overshoot
+spec.ts5_max    = 15;         % [s]   5% settling time
+spec.PM_min     = 60;         % [deg] phase margin of the loop gain
+spec.F_max      = F_max;      % [N]   peak thrust must stay below the engine limit
+spec.dist_max   = 0.3;        % [m]   peak position error after the F_dist step
+spec.t_recover  = NaN;        % [s]   YOUR CALL: allowed time to get back within
+                              %       5 cm after the disturbance. NaN = report only.
+r = spec.r;
 
-%% 3. PI and PID design
-% TODO: choose gains (by hand from the closed-loop characteristic
-% polynomial, or by tuning) and show that the specs are met.
-Kp = []; Ki = []; Kd = [];
+names = {'PI damped', 'PI stiff', 'PID (Design A)'};
+% [Kp  Ki  Kd], one row per controller:
+gains = [   8   0.0065     0      % PI damped: the best-damped PI, small Kp
+          500   2          0      % PI stiff: Kp large enough for the disturbance spec
+          700  15       1600];    % PID Design A: rounded from the pole placement in section 1
+iA = 3;                           % row of Design A (from the pole placement below)
+nC = size(gains, 1);
 
-%% 4. Steady-state error under a constant disturbance
-% TODO: apply a constant disturbance of p.F_dist newtons. Compare P/PD
-% against PI/PID and explain the difference with the final value theorem.
+% One time grid for every linear simulation: long, because the PI cases are slow.
+t  = linspace(0, 400, 40001)';   dt = t(2) - t(1);
+tl_fun = @(sig, th) max([0; t(abs(sig) > th)]);      % last time |sig| exceeds th
+w  = logspace(-3, 2, 20000);                          % frequency grid for the phase margin
 
-%% 5. Stable range of K_I
-% TODO: write the closed-loop characteristic polynomial with all three
-% gains, use Routh-Hurwitz to find the K_I limit, then confirm it
-% numerically (sweep Ki and check pole() for right-half-plane poles).
-Ki_values = [];
+%% 1. Pole placement: from target poles to gains
+% The closed loop with this PID is third order:
+%     m s^3 + (d + Kd) s^2 + Kp s + Ki = 0
+% Choose the poles as a damped pair plus one slow real pole:
+%     m (s + a)(s^2 + 2 zeta wn s + wn^2)
+% Matching coefficients of the two polynomials gives the gains directly:
+%     Kd = m (a + 2 zeta wn) - d
+%     Kp = m (wn^2 + 2 zeta wn a)
+%     Ki = m a wn^2
+% Design intent: zeta ~ 0.7 for low overshoot, wn sets speed (limited by the
+% thrust: the first thrust command is Kp*r), and a small 'a' keeps Ki small.
+zeta_t = 0.72;   wn_t = 0.55;   a_t = 0.0227;      % target poles
+Kd_t = m*(a_t + 2*zeta_t*wn_t) - d;
+Kp_t = m*(wn_t^2 + 2*zeta_t*wn_t*a_t);
+Ki_t = m*a_t*wn_t^2;
+fprintf('--- 1. Pole placement ---\n');
+fprintf('Target poles: zeta = %.2f, wn = %.2f rad/s, a = %.4f 1/s\n', zeta_t, wn_t, a_t);
+fprintf('Gains from the formulas: Kp = %.1f, Ki = %.2f, Kd = %.1f\n', Kp_t, Ki_t, Kd_t);
+Kp = gains(iA,1);  Ki = gains(iA,2);  Kd = gains(iA,3);   % rounded to practical values
+fprintf('Rounded (Design A):      Kp = %g, Ki = %g, Kd = %g\n\n', Kp, Ki, Kd);
 
-%% 6. Check against the simulator
-% TODO: run sim/boat_sim (Surge mode) with your gains on the sliders.
-% Compare its response with your step() result, and use the thrust limit
-% to show integrator windup and why the anti-windup in the sim matters.
+%% 2. Design A: actual closed-loop poles, zero and Ki limit
+den = [m, d + Kd, Kp, Ki];
+cl_poles = roots(den);
+[~, order] = sort(abs(imag(cl_poles)), 'descend');
+cl_poles = cl_poles(order);          % complex pair first, real pole last
+fprintf('--- 2. Closed-loop poles of Design A ---\n');
+for k = 1:numel(cl_poles)
+  fprintf('pole %d: %+.4f %+.4fj\n', k, real(cl_poles(k)), imag(cl_poles(k)));
+end
+has_pair = abs(imag(cl_poles(1))) > 1e-9;
+a = NaN;                             % slow real pole, filled in when the poles are a pair + real pole
+if has_pair
+  wn   = abs(cl_poles(1));
+  zeta = -real(cl_poles(1))/wn;
+  a    = -real(cl_poles(3));
+  fprintf('Dominant pair: wn = %.4f rad/s, zeta = %.3f\n', wn, zeta);
+  fprintf('Slow real pole: a = %.4f 1/s (time constant 1/a = %.0f s)\n', a, 1/a);
+  % Round trip: the formulas must give back the gains we typed in.
+  fprintf('Round trip through the formulas: Kp = %.2f, Ki = %.2f, Kd = %.2f\n', ...
+          m*(wn^2 + 2*zeta*wn*a), m*a*wn^2, m*(a + 2*zeta*wn) - d);
+  % Second-order rules of thumb for the pair alone (for comparison)
+  fprintf('Second-order estimate for the pair: overshoot %.1f %%, 5%% settling %.1f s\n', ...
+          100*exp(-pi*zeta/sqrt(1 - zeta^2)), 3/(zeta*wn));
+else
+  warning('isaac:noPair', 'All three poles are real, so zeta and wn are not defined for these gains.');
+end
+fprintf('Zero of the command response (r -> x): s = %.4f 1/s\n', -Ki/Kp);
+Ki_lim = (d + Kd)*Kp/m;
+fprintf('Ki stability limit (Routh) = %.0f; Ki = %g is %.1f %% of the limit\n\n', Ki_lim, Ki, 100*Ki/Ki_lim);
+
+%% 3. Linear analysis of every controller
+% Transfer functions (D on the measurement):
+%   r -> x      : (Kp s + Ki) / den
+%   r -> F      : (Kp s + Ki)(m s^2 + d s) / den      (first thrust value = Kp*r)
+%   F_dist -> x : s / den                              (position error is minus this)
+%   loop gain   : C(s) G(s) = (Kd s^2 + Kp s + Ki) / (m s^3 + d s^2)
+Y = zeros(numel(t), nC);  U = Y;  XD = Y;
+R = zeros(nC, 11);   % one row per controller; column indices named after the loop (iOS, iTr, ...)
+L_all = cell(1, nC);
+for k = 1:nC
+  Kp = gains(k,1);  Ki = gains(k,2);  Kd = gains(k,3);
+  den = [m, d + Kd, Kp, Ki];
+  Tr = tf([Kp Ki], den);
+  Tu = tf(conv([Kp Ki], [m d 0]), den);
+  Td = tf([1 0], den);
+  L  = tf([Kd Kp Ki], [m d 0 0]);   L_all{k} = L;
+
+  y  = r*step(Tr, t);   u = r*step(Tu, t);   xd = F_dist*step(Td, t);
+  Y(:,k) = y;  U(:,k) = u;  XD(:,k) = xd;
+
+  mt  = step_metrics(t, y, r);                  % overshoot, rise time, 2% settling (shared helper)
+  tl  = tl_fun(y - r, 0.05*r);  ts5  = tl + dt;  if tl >= t(end), ts5  = Inf; end
+  tl  = tl_fun(xd, 0.05);       rec5 = tl + dt;  if tl >= t(end), rec5 = Inf; end
+  tl  = tl_fun(xd, 0.02);       rec2 = tl + dt;  if tl >= t(end), rec2 = Inf; end
+  [d_peak, i_pk] = max(abs(xd));
+
+  % Phase margin: 180 deg + phase of L at the (last) gain crossover
+  Lw  = squeeze(freqresp(L, w));  Lw = Lw(:);
+  idx = find(abs(Lw(1:end-1)) > 1 & abs(Lw(2:end)) <= 1, 1, 'last');
+  if isempty(idx), PM = NaN; wc = NaN;
+  else, wc = w(idx); PM = mod(angle(Lw(idx))*180/pi + 360, 360) - 180; end
+
+  R(k,:) = [mt.overshoot_pct, mt.rise_time, mt.settling_time, ts5, PM, ...
+               max(abs(u)), d_peak, rec5, rec2, wc, t(i_pk)];
+end
+iOS = 1; iTr = 2; iTs2 = 3; iTs5 = 4; iPM = 5; iF = 6; iDp = 7; iR5 = 8; iR2 = 9; iWc = 10; iTp = 11;
+
+% 3a. Design A in detail
+Kp = gains(iA,1);  Ki = gains(iA,2);  Kd = gains(iA,3);
+checks = {                                   % label | value | limit | rule
+  'Overshoot [%]',            R(iA,iOS), spec.OS_max,   '<'
+  '5% settling time [s]',     R(iA,iTs5), spec.ts5_max, '<'
+  'Phase margin [deg]',       R(iA,iPM), spec.PM_min,   '>'
+  'Peak thrust [N]',          R(iA,iF),  spec.F_max,    '<'
+  'Disturbance peak [m]',     R(iA,iDp), spec.dist_max, '<'
+};
+fprintf('--- 3. Spec check, Design A: Kp = %g, Ki = %g, Kd = %g ---\n', Kp, Ki, Kd);
+n_fail = 0;
+for k = 1:size(checks, 1)
+  val = checks{k,2};  lim = checks{k,3};
+  if strcmp(checks{k,4}, '<'), ok = val < lim; else ok = val > lim; end
+  tag = 'PASS';
+  if ~ok, tag = 'FAIL'; n_fail = n_fail + 1; end
+  fprintf('%s  %-24s %10.3f   (need %s %g)\n', tag, checks{k,1}, val, checks{k,4}, lim);
+end
+fprintf('\nReported (not graded unless you set spec.t_recover):\n');
+fprintf('  Disturbance %g N: peak %.3f m at t = %.1f s\n', F_dist, R(iA,iDp), R(iA,iTp));
+fprintf('  Back within 5 cm after %.0f s, within 2 cm after %.0f s\n', R(iA,iR5), R(iA,iR2));
+fprintf('  2%% settling of the 5 m step: %.1f s (the slow pole at -%.4f leaves a tail)\n', R(iA,iTs2), a);
+fprintf('  Rise time (10-90%%): %.1f s, gain crossover %.3f rad/s\n', R(iA,iTr), R(iA,iWc));
+fprintf('  Peak thrust is the first value, Kp*r = %.0f N. Largest unsaturated step: %.2f m\n', Kp*r, F_max/Kp);
+if ~isnan(spec.t_recover)
+  if R(iA,iR5) <= spec.t_recover, tag = 'PASS'; else, tag = 'FAIL'; n_fail = n_fail + 1; end
+  fprintf('%s  Recovery within 5 cm: %.0f s (need <= %g s)\n', tag, R(iA,iR5), spec.t_recover);
+end
+if n_fail == 0, disp('All graded specs met.'); else, fprintf('%d graded spec(s) not met.\n', n_fail); end
+
+% 3b. All controllers side by side
+fprintf('\n--- 3b. Step (%g m) and disturbance (F_dist) results, linear model ---\n', r);
+fprintf('%-15s %7s %7s %8s %8s %6s | %8s | %9s %8s %8s\n', 'controller', ...
+        'OS [%]', 'Tr [s]', 'Ts2 [s]', 'Ts5 [s]', 'PM [d]', 'peak F', 'dist pk m', 'rec5 [s]', 'rec2 [s]');
+for k = 1:nC
+  fprintf('%-15s %7.1f %7.1f %8.1f %8.1f %6.1f | %8.0f | %9.2f %8.1f %8.1f\n', names{k}, ...
+          R(k,iOS), R(k,iTr), R(k,iTs2), R(k,iTs5), R(k,iPM), R(k,iF), R(k,iDp), R(k,iR5), R(k,iR2));
+end
+fprintf('(Inf means it did not settle / recover within the %g s window.)\n\n', t(end));
+
+labels = {'overshoot', '5% settling', 'phase margin', 'peak thrust', 'disturbance peak'};
+fprintf('--- Spec count (needs: OS < %g %%, Ts5 < %g s, PM > %g deg, peak F < F_max, dist peak < %g m) ---\n', ...
+        spec.OS_max, spec.ts5_max, spec.PM_min, spec.dist_max);
+for k = 1:nC
+  ok = [R(k,iOS) < spec.OS_max, R(k,iTs5) < spec.ts5_max, R(k,iPM) > spec.PM_min, ...
+        R(k,iF) < spec.F_max,   R(k,iDp) < spec.dist_max];
+  fprintf('%-15s meets %d of 5.  Fails: %s\n', names{k}, sum(ok), strjoin(labels(~ok), ', '));
+end
+
+%% 4. Nonlinear check: thrust limit and integrator windup (no disturbance)
+% Same simulation as boat_sim.m: RK4, thrust clipped to +/- F_max, and
+% anti-windup by clamping (the integral stops growing while saturated).
+dtn = 0.05;  tn = (0:dtn:200)';  Nn = numel(tn);
+fprintf('\n--- 4. Nonlinear (thrust limit %.0f N), no disturbance ---\n', F_max);
+fprintf('%-15s %5s %10s %8s %9s %12s\n', 'controller', 'r [m]', 'anti-wind', 'OS [%]', 'peak F', 'saturated [s]');
+trace_aw = [];  trace_no = [];
+for k = 1:nC
+  Kp = gains(k,1);  Ki = gains(k,2);  Kd = gains(k,3);
+  for r_cmd = [5 40]
+    for aw = [true false]
+      x = 0;  v = 0;  z = 0;  Xn = zeros(Nn, 1);  Fn = zeros(Nn, 1);  n_sat = 0;
+      for j = 1:Nn
+        e = r_cmd - x;
+        F_cmd = Kp*e + Ki*z - Kd*v;
+        F = min(max(F_cmd, -F_max), F_max);          % actuator limit
+        if F ~= F_cmd, n_sat = n_sat + 1; end
+        if ~aw || F == F_cmd, z = z + e*dtn; end     % clamping anti-windup
+        f = @(s) [s(2); (-d*s(2) + F)/m];            % the boat's ODE
+        s = [x; v];
+        k1 = f(s);  k2 = f(s + dtn/2*k1);  k3 = f(s + dtn/2*k2);  k4 = f(s + dtn*k3);
+        s = s + dtn/6*(k1 + 2*k2 + 2*k3 + k4);
+        x = s(1);  v = s(2);
+        Xn(j) = x;  Fn(j) = F;
+      end
+      aw_txt = 'off';  if aw, aw_txt = 'on'; end
+      fprintf('%-15s %5g %10s %8.1f %9.0f %12.1f\n', names{k}, r_cmd, aw_txt, ...
+              (max(Xn) - r_cmd)/r_cmd*100, max(abs(Fn)), n_sat*dtn);
+      if k == iA && r_cmd == 40
+        if aw, trace_aw = Xn; else, trace_no = Xn; end
+      end
+    end
+  end
+end
+disp('A peak thrust equal to F_max means the engine saturated. Compare anti-windup on vs off.');
+
+%% 5. Figures (axis labels with units, legends, titles)
+Kp = gains(iA,1);  Ki = gains(iA,2);  Kd = gains(iA,3);
+
+% --- A: Design A ---
+figure('Name', 'Command step');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
+h1 = plot(t, Y(:,iA), 'LineWidth', 1.5); hold on; xlim([0 40]);
+ref_line(r); ref_line(1.05*r); ref_line(0.95*r);
+xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
+title(sprintf('%g m command: overshoot %.1f %%, 5%% settling %.1f s', r, R(iA,iOS), R(iA,iTs5)));
+legend(h1, sprintf('PID: Kp = %g, Ki = %g, Kd = %g', Kp, Ki, Kd), 'Location', 'southeast');
+print(fullfile(figdir, 'A1_step_response.png'), '-dpng', '-r150');
+
+figure('Name', 'Thrust');
+try, set(gcf, 'Theme', 'light'); catch, end
+h2 = plot(t, U(:,iA)/1e3, 'LineWidth', 1.5); hold on; xlim([0 40]);
+ref_line(F_max/1e3);
+xlabel('Time [s]'); ylabel('Thrust F [kN]'); grid on;
+title(sprintf('Thrust for the %g m command (peak %.2f kN, dashed = engine limit %.2f kN)', r, R(iA,iF)/1e3, F_max/1e3));
+legend(h2, 'Thrust command', 'Location', 'northeast');
+print(fullfile(figdir, 'A2_thrust.png'), '-dpng', '-r150');
+
+figure('Name', 'Disturbance');
+try, set(gcf, 'Theme', 'light'); catch, end
+h3 = plot(t, XD(:,iA), 'LineWidth', 1.5); hold on; xlim([0 150]);
+ref_line(spec.dist_max); ref_line(0.05);
+xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
+title(sprintf('%g N disturbance: peak %.2f m, within 5 cm after %.0f s', F_dist, R(iA,iDp), R(iA,iR5)));
+legend(h3, 'Position deviation', 'Location', 'northeast');
+print(fullfile(figdir, 'A3_disturbance.png'), '-dpng', '-r150');
+
+figure('Name', 'Loop gain');
+try, set(gcf, 'Theme', 'light'); catch, end
+margin(L_all{iA}); grid on;
+print(fullfile(figdir, 'A4_loopgain_margins.png'), '-dpng', '-r150');
+
+figure('Name', 'Poles');
+try, set(gcf, 'Theme', 'light'); catch, end
+h5 = plot(real(cl_poles), imag(cl_poles), 'x', 'MarkerSize', 10, 'LineWidth', 2); hold on;
+h6 = plot(-Ki/Kp, 0, 'o', 'MarkerSize', 8, 'LineWidth', 1.5);
+plot([0 0], ylim, 'k:');
+xlabel('Real part [1/s]'); ylabel('Imaginary part [rad/s]'); grid on;
+title('Closed-loop poles (x) and command-response zero (o)');
+legend([h5 h6], 'Closed-loop poles', 'Zero of r \rightarrow x', 'Location', 'northwest');
+print(fullfile(figdir, 'A5_poles.png'), '-dpng', '-r150');
+
+% --- B: comparison ---
+figure('Name', 'Step comparison');
+try, set(gcf, 'Theme', 'light'); catch, end
+plot(t, Y, 'LineWidth', 1.5); hold on; xlim([0 150]);
+ref_line(r);
+xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
+title(sprintf('%g m position command, linear model', r));
+legend(names, 'Location', 'southeast');
+print(fullfile(figdir, 'B1_step_compare.png'), '-dpng', '-r150');
+
+figure('Name', 'Disturbance comparison', 'Position', [100 100 900 380]);
+try, set(gcf, 'Theme', 'light'); catch, end
+subplot(1,2,1);
+plot(t, XD, 'LineWidth', 1.5); xlim([0 t(end)]);
+xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
+title(sprintf('%g N disturbance, all controllers', F_dist));
+legend(names, 'Location', 'east');
+subplot(1,2,2);
+plot(t, XD(:,iA), 'LineWidth', 1.5); hold on; xlim([0 150]);
+ref_line(spec.dist_max); ref_line(0.05);
+xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
+title(sprintf('%s (dashed: %g m spec, 5 cm band)', names{iA}, spec.dist_max));
+print(fullfile(figdir, 'B2_disturbance_compare.png'), '-dpng', '-r150');
+
+figure('Name', 'Thrust comparison');
+try, set(gcf, 'Theme', 'light'); catch, end
+plot(t, U/1e3, 'LineWidth', 1.5); hold on; xlim([0 40]);
+ref_line(F_max/1e3);
+xlabel('Time [s]'); ylabel('Thrust F [kN]'); grid on;
+title(sprintf('Thrust for the %g m command (dashed = engine limit %.2f kN)', r, F_max/1e3));
+legend(names, 'Location', 'northeast');
+print(fullfile(figdir, 'B3_thrust_compare.png'), '-dpng', '-r150');
+
+figure('Name', 'Windup');
+try, set(gcf, 'Theme', 'light'); catch, end
+h1 = plot(tn, trace_aw, 'LineWidth', 1.5); hold on;
+h2 = plot(tn, trace_no, '--', 'LineWidth', 1.5);
+xlim([0 100]); ref_line(40);
+xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
+title(sprintf('%s, 40 m command, thrust limited: windup', names{iA}));
+legend([h1 h2], 'anti-windup on', 'anti-windup off', 'Location', 'southeast');
+print(fullfile(figdir, 'B4_windup_PID.png'), '-dpng', '-r150');
+fprintf('\nFigures saved to %s\n', figdir);
