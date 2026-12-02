@@ -25,46 +25,60 @@ p = params();
 m = p.m;  d = p.d;
 fprintf('m = %.0f kg, d = %.1f N*s/m, F_max = %.0f N\n', m, d, p.F_max);
 
-%% 1. Build the state-space model  x' = A x + B u,  y = C x + D u
+%% 1. Build the state-space model by hand  x' = A x + B u,  y = C x + D u
+% (Course workflow, Group Work 7W/7F: write A, B, C, D by hand first, then
+% hand them to MATLAB's ss / tf / bode.)
 % WHY: state space turns one 2nd-order ODE into two 1st-order ODEs. That is
 % the form simulators (ode45, lsim) integrate, and it scales to multi-input,
 % multi-output models later (e.g. adding heading).
 %
-% Choose states that are physical and measurable:
+% Step 1a. Choose states that are physical and measurable:
 %   x1 = position x   [m]
 %   x2 = velocity x'  [m/s]
-% Then:
+% Step 1b. Input: u = F = propeller THRUST [N] (forward push from the
+% engine; the rudder only steers and does not appear in this model).
+% Step 1c. Write each state's derivative from the ODE m*x'' = -d*x' + F:
 %   x1' = x2                         (definition of velocity)
 %   x2' = -(d/m) x2 + (1/m) F        (Newton's 2nd law divided by m)
-% Inputs u = [F; F_dist]. Both enter the same way (both are forces), so B
-% gets two identical columns. Output y = position.
+% Step 1d. Read off the matrices (rows = equations, columns = states):
+%   A = [0  1 ;  0  -d/m]     B = [0 ; 1/m]
+% Step 1e. Output: we measure BOTH states, y = [x ; x'], so
+%   C = eye(2) = [1 0 ; 0 1]  D = [0 ; 0]
 A = [0  1;
      0 -d/m];
-B = [0    0;
-     1/m  1/m];
-C = [1 0];
-D = [0 0];
-sys = ss(A, B, C, D);
+B = [0;
+     1/m];
+C = eye(2);
+D = [0; 0];
+sys = ss(A, B, C, D);        % 1 input (thrust), 2 outputs (position, velocity)
 
-% For control design we usually look at one input at a time:
-G  = ss(A, B(:,1), C, 0);   % thrust F -> position x  (the "plant")
-Gd = ss(A, B(:,2), C, 0);   % disturbance F_dist -> position x
+% For control design we look at one output at a time. Row 1 of C picks
+% position, so the position "plant" is output 1 of sys:
+G  = ss(A, B, C(1,:), 0);    % thrust F -> position x  (the "plant")
+% The disturbance (wind/current) is also a force, so it enters exactly
+% like thrust: same input column B.
+Bd = [0; 1/m];
+Gd = ss(A, Bd, C(1,:), 0);   % disturbance F_dist -> position x
 
-%% 2. Check against Laya's transfer function
+%% 2. Check against Laya's transfer function, and the eigenvalues of A
 % WHY: two people derived the same physics two ways (Laplace vs state
-% space). If they don't match, one of you has an error. This check is a
-% cheap, convincing thing to show in the report.
+% space). If they don't match, one of you has an error.
 %
 % Laplace of m*x'' + d*x' = F  ->  X(s)/F(s) = 1 / (m s^2 + d s)
 s = tf('s');
 G_laya = 1/(m*s^2 + d*s);
-G_from_ss = tf(G);
+% tf(sys) has one transfer function per output (2 rows, 1 column):
+%   row 1 = X(s)/F(s)  (position)     row 2 = V(s)/F(s) = 1/(m s + d)
+G_all     = tf(sys);
+G_from_ss = G_all(1,1);      % pick row 1 (position) to compare with Laya
 
-disp('Transfer function from state space:'); G_from_ss
-disp('Laya''s transfer function:');          G_laya
+disp('Transfer function from state space, row 1 (position):'); G_from_ss
+disp('Row 2 (velocity):');                                     G_all(2,1)
+disp('Laya''s transfer function:');                            G_laya
 
-% Poles of the TF must equal eigenvalues of A.
-fprintf('eig(A)       = %s\n', mat2str(eig(A)', 4));
+% Eigenvalues of A = open-loop poles. They must equal the poles of Laya's TF.
+lambda_ol = eig(A);
+fprintf('eig(A)        = %s\n', mat2str(lambda_ol', 4));
 fprintf('poles(G_laya) = %s\n', mat2str(pole(G_laya)', 4));
 % Expect 0 (integrator: thrust -> velocity -> position) and -d/m = -1/tau.
 % tau = m/d is the velocity time constant (about 12 s).
@@ -123,6 +137,41 @@ fprintf('    PM = %.1f deg at %.3f rad/s\n\n', PM_PD, wc_PD);
 figure('Name', 'Loop gain, PD');
 margin(L_PD); grid on;
 print(fullfile(figdir, '03_loopgain_PD_margins.png'), '-dpng', '-r150');
+
+%% 5b. Closed loop in state space: A_cl = A - B*K
+% WHY: the same P and PD designs, written as state feedback, so the poles
+% come straight from eig() of a 2x2 matrix (the Group Work 7F workflow).
+%
+% Step 1. Write the controller as feedback on the states:
+%   F = Kp*(r - x) - Kd*x'  =  -[Kp Kd]*[x; x'] + Kp*r  =  -K*x_state + Kp*r
+%   so K = [Kp Kd]   (P control is just Kd = 0).
+% Step 2. Substitute into x' = A x + B F:
+%   x' = (A - B*K) x + B*Kp*r   ->   A_cl = A - B*K
+%      = [   0        1     ;
+%          -Kp/m   -(d+Kd)/m ]
+% Step 3. Compare with the standard 2nd-order form s^2 + 2*zeta*wn*s + wn^2:
+%   wn   = sqrt(Kp/m)                  (Kd does not change wn)
+%   zeta = (d + Kd) / (2*sqrt(Kp*m))
+% Step 4. Check numerically: for a complex pole pair lambda,
+%   wn = |lambda|   and   zeta = -real(lambda)/|lambda|.
+% This F = Kp*(r - x) - Kd*x' is the "derivative on the measurement" law used
+% in section 6 (without the small noise filter Tf).
+K_P  = [Kp 0];
+K_PD = [Kp Kd];
+A_cl_P  = A - B*K_P;
+A_cl_PD = A - B*K_PD;
+
+lam_P  = eig(A_cl_P);
+lam_PD = eig(A_cl_PD);
+wn_P   = abs(lam_P(1));    zeta_P_ss  = -real(lam_P(1))/abs(lam_P(1));
+wn_PD  = abs(lam_PD(1));   zeta_PD_ss = -real(lam_PD(1))/abs(lam_PD(1));
+
+disp('A_cl (P):');  disp(A_cl_P)
+disp('A_cl (PD):'); disp(A_cl_PD)
+fprintf('%-4s %22s %12s %10s %14s\n', '', 'eig(A_cl)', 'wn [rad/s]', 'zeta', 'zeta (hand)');
+fprintf('%-4s %22s %12.3f %10.3f %14.3f\n', 'P',  num2str(lam_P(1), 4),  wn_P,  zeta_P_ss,  d/(2*sqrt(Kp*m)));
+fprintf('%-4s %22s %12.3f %10.3f %14.3f\n\n', 'PD', num2str(lam_PD(1), 4), wn_PD, zeta_PD_ss, (d+Kd)/(2*sqrt(Kp*m)));
+% Expect wn ~ 0.48 rad/s for both, zeta ~ 0.08 (P) and ~ 0.70 (PD).
 
 %% 6. Side-by-side step responses (5 m position command)
 % WHY: this is the headline plot of the section. Same Kp, so any change
