@@ -38,9 +38,9 @@ fprintf('m = %.0f kg, d = %.1f N*s/m, K = %.2f 1/s, T = %.2f s\n', ...
 %% 2. Transfer functions
 % TODO: Laplace-transform each ODE (zero initial conditions) and type the
 % results using s, p.m, p.d, p.K_yaw, p.T_yaw.
-G_x   = [];   % X(s)/F(s)
-G_v   = [];   % V(s)/F(s)  (velocity, useful for the step response)
-G_psi = [];   % Psi(s)/delta(s)
+G_x   = 1/(p.m*s^2 + p.d*s); % X(s)/F(s) [m/N]
+G_v   = 1/(p.m*s + p.d); V(s)/F(s) [(m/s)/N]
+G_psi = p.K_yaw/(s*(p.T_yaw*s + 1));
 
 %% 3. Poles and zeros
 % TODO: pole(), zero() and pzmap() for each. Explain the pole at s = 0
