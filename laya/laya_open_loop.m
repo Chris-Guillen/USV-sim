@@ -42,19 +42,95 @@ G_x   = 1/(p.m*s^2 + p.d*s); % X(s)/F(s) [m/N]
 G_v   = 1/(p.m*s + p.d); V(s)/F(s) [(m/s)/N]
 G_psi = p.K_yaw/(s*(p.T_yaw*s + 1));
 
+disp('X/F ='); G_x
+disp('V/F ='); G_v
+disp('Psi/delta ='); G_psi
+
 %% 3. Poles and zeros
 % TODO: pole(), zero() and pzmap() for each. Explain the pole at s = 0
 % and what the other pole's location means physically.
+
+% Poles are the roots of the denominator; zeros are the roots of the numerator.
+% Both plants: pole at s = 0 (integrator: position/heading keep growing)
+% plus one real stable pole that sets how fast velocity/turn rate settle.
+fprintf('Surge poles: %s   zeros: %s\n', mat2str(pole(G_x)', 4), mat2str(zero(G_x)'));
+fprintf('Yaw poles:   %s   zeros: %s\n', mat2str(pole(G_psi)', 4), mat2str(zero(G_psi)'));
+fprintf('Hand check: -d/m = %.4f 1/s, -1/T = %.4f 1/s\n', -p.d/p.m, -1/p.T_yaw);
+fprintf('Time constants: surge m/d = %.1f s, yaw T = %.1f s\n', p.m/p.d, p.T_yaw);
+
+figure;
+pzmap(G_x, G_psi);
+legend('Surge X/F', 'Yaw \Psi/\delta', 'Location', 'northwest');
+title('Pole-zero map of the open-loop plants');
+save_fig(gcf, figdir, '01_pole_zero_map');
 
 %% 4. Open-loop step response
 % TODO: step() of the velocity TF for a realistic thrust (try p.F_max).
 % Mark the final speed and the time constant on the plot, and compare
 % them with what you get by hand from the TF.
 
+% Position has an integrator (grows forever), so plot velocity instead.
+% Hand solution: v(t) = (F0/d)(1 - exp(-t/tau)),  v_ss = F0/d,  tau = m/d
+F0   = p.F_max; % full thrust [N]
+v_ss = F0/p.d; % predicted top speed [m/s]
+tau  = p.m/p.d; % predicted time constant [s]
+
+t = (0:0.1:80)';
+v = step(F0*G_v, t); % step of size F0 = multiply TF by F0
+v = v(:);
+
+v_at_tau = interp1(t, v, tau);   % should be 63.2% of v_ss
+fprintf('Top speed: hand %.2f m/s, simulated %.2f m/s\n', v_ss, v(end));
+fprintf('At t = tau = %.1f s: v = %.2f m/s (%.1f%% of top speed)\n', ...
+        tau, v_at_tau, 100*v_at_tau/v_ss);
+
+figure; hold on; grid on;
+plot(t, v, 'LineWidth', 2);
+plot([t(1) t(end)], [v_ss v_ss], 'k--');                 % top speed
+plot([tau tau], [0 v_at_tau], 'r:', 'LineWidth', 1.5);   % time constant
+plot(tau, v_at_tau, 'ro', 'MarkerFaceColor', 'r');
+xlabel('Time [s]'); ylabel('Velocity [m/s]');
+title(sprintf('Open-loop velocity step, F = F_{max} = %.0f N', F0));
+legend('v(t)', sprintf('top speed F_{max}/d = %.1f m/s', v_ss), ...
+       sprintf('\\tau = m/d = %.1f s (63%%)', tau), 'Location', 'southeast');
+save_fig(gcf, figdir, '02_velocity_step');
+
 %% 5. Bode plots
 % TODO: bode() of each plant over a sensible frequency range. Mark the
 % corner frequency and say what the slopes mean.
 
+% Substitute s = j*w. Each plant: integrator (pole at 0) + one real pole.
+% Below the corner: -20 dB/dec, phase -90 deg (drag / damping dominates)
+% Above the corner: -40 dB/dec, phase -180 deg (mass / inertia dominates)
+% At the corner: phase = -135 deg.
+w = logspace(-3, 2, 500);                       % 0.001 to 100 rad/s
+plants  = {G_x, G_psi};
+names   = {'Surge X/F', 'Yaw \Psi/\delta'};
+units   = {'[dB re 1 m/N]', '[dB re 1 rad/rad]'};
+corners = [p.d/p.m, 1/p.T_yaw];                 % corner frequencies [rad/s]
+files   = {'03_bode_surge', '04_bode_yaw'};
+
+for k = 1:2
+  [mag, ph] = bode(plants{k}, w);
+  magdB = 20*log10(squeeze(mag));  ph = squeeze(ph);
+  wc = corners(k);
+  [magc, phc] = bode(plants{k}, wc);
+  fprintf('%s: corner %.4f rad/s, |G| = %.1f dB, phase = %.0f deg\n', ...
+          names{k}, wc, 20*log10(magc), phc);
+
+  figure;
+  subplot(2,1,1); semilogx(w, magdB, 'LineWidth', 2); hold on; grid on;
+  yl = ylim; plot([wc wc], yl, 'r--');
+  ylabel(['Magnitude ' units{k}]);
+  title(sprintf('Bode plot: %s (corner \\omega_c = %.3f rad/s)', names{k}, wc));
+  legend('|G(j\omega)|', '\omega_c', 'Location', 'southwest');
+
+  subplot(2,1,2); semilogx(w, ph, 'LineWidth', 2); hold on; grid on;
+  plot([wc wc], [-180 -90], 'r--'); plot(wc, phc, 'ro', 'MarkerFaceColor', 'r');
+  ylim([-190 -80]); ylabel('Phase [deg]'); xlabel('Frequency \omega [rad/s]');
+  legend('\angle G(j\omega)', '\omega_c', '-135^\circ at corner', 'Location', 'southwest');
+  save_fig(gcf, figdir, files{k});
+end
+
+
 %% 6. Parameter estimation write-up
-% TODO: in your report section, explain where each number in params.m
-% came from (the group parameter sheet has the sources and assumptions).
