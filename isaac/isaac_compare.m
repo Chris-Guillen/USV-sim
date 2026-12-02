@@ -135,6 +135,7 @@ disp('A peak thrust equal to F_max means the engine saturated. Compare anti-wind
 
 %% Figures (axis labels with units, legends, titles)
 figure('Name', 'Step comparison');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 plot(t, Y, 'LineWidth', 1.5); hold on; xlim([0 150]);
 ref_line(r);
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
@@ -143,6 +144,7 @@ legend(names, 'Location', 'southeast');
 print(fullfile(figdir, 'B1_step_compare.png'), '-dpng', '-r150');
 
 figure('Name', 'Disturbance comparison', 'Position', [100 100 900 380]);
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 subplot(1,2,1);
 plot(t, XD, 'LineWidth', 1.5); xlim([0 t(end)]);
 xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
@@ -156,6 +158,7 @@ title('PID Design A (dashed: 0.3 m spec, 5 cm band)');
 print(fullfile(figdir, 'B2_disturbance_compare.png'), '-dpng', '-r150');
 
 figure('Name', 'Thrust comparison');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 plot(t, U/1e3, 'LineWidth', 1.5); hold on; xlim([0 40]);
 ref_line(F_max/1e3);
 xlabel('Time [s]'); ylabel('Thrust F [kN]'); grid on;
@@ -164,6 +167,7 @@ legend(names, 'Location', 'northeast');
 print(fullfile(figdir, 'B3_thrust_compare.png'), '-dpng', '-r150');
 
 figure('Name', 'Windup');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h1 = plot(tn, trace_aw, 'LineWidth', 1.5); hold on;
 h2 = plot(tn, trace_no, '--', 'LineWidth', 1.5);
 xlim([0 100]); ref_line(40);
