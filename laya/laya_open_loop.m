@@ -39,7 +39,7 @@ fprintf('m = %.0f kg, d = %.1f N*s/m, K = %.2f 1/s, T = %.2f s\n', ...
 % TODO: Laplace-transform each ODE (zero initial conditions) and type the
 % results using s, p.m, p.d, p.K_yaw, p.T_yaw.
 G_x   = 1/(p.m*s^2 + p.d*s); % X(s)/F(s) [m/N]
-G_v   = 1/(p.m*s + p.d); V(s)/F(s) [(m/s)/N]
+G_v   = 1/(p.m*s + p.d); % V(s)/F(s) [(m/s)/N]
 G_psi = p.K_yaw/(s*(p.T_yaw*s + 1));
 
 disp('X/F ='); G_x
