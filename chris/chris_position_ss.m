@@ -198,11 +198,11 @@ mPD = step_metrics(t, y_PD, r);
 figure('Name', 'P vs PD step', 'Position', [100 100 900 380]);
 subplot(1,2,1);
 plot(t, y_P, 'LineWidth', 1.5); hold on; ref_line(r);
-title(sprintf('P: Kp = %g  (OS %.0f%%, Ts %.0f s)', Kp, mP.overshoot_pct, mP.settling_time));
+title(sprintf('P: Kp = %g  (OS %.1f%%, Ts %.1f s)', Kp, mP.overshoot_pct, mP.settling_time));
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
 subplot(1,2,2);
 plot(t, y_PD, 'LineWidth', 1.5); hold on; ref_line(r);
-title(sprintf('PD: Kp = %g, Kd = %.0f  (OS %.0f%%, Ts %.0f s)', Kp, Kd, mPD.overshoot_pct, mPD.settling_time));
+title(sprintf('PD: Kp = %g, Kd = %.0f  (OS %.1f%%, Ts %.1f s)', Kp, Kd, mPD.overshoot_pct, mPD.settling_time));
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
 print(fullfile(figdir, '04_step_P_vs_PD.png'), '-dpng', '-r150');
 
