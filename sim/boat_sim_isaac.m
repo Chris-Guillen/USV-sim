@@ -37,6 +37,9 @@ function boat_sim_isaac()
 %     closed-loop stability.
 %   - "Hold run" keeps the current response on the plot so a second set of
 %     gains can be compared against it; "Clear held" removes it.
+%   - Explicit colours: everything is black text on white/light-grey, so the
+%     figure is readable in MATLAB's light AND dark themes (in the dark theme
+%     the default text is light, which made white-background boxes unreadable).
 %
 %   Works in MATLAB (R2014b+) and GNU Octave. Uses classic uicontrol
 %   sliders rather than App Designer so the whole design is readable here.
@@ -76,6 +79,13 @@ ax.x   = axes('Parent', fig, 'Position', [0.07 0.58 0.55 0.36]);
 ax.F   = axes('Parent', fig, 'Position', [0.07 0.10 0.55 0.36]);
 ax.top = axes('Parent', fig, 'Position', [0.68 0.62 0.29 0.32]);
 
+% [NEW] Force a light, readable palette whatever the MATLAB theme is.
+try, set(fig, 'Theme', 'light'); catch, end      % R2025a+ only; ignored elsewhere
+for a = [ax.x ax.F ax.top]
+  set(a, 'Color', 'w', 'XColor', 'k', 'YColor', 'k');
+  try, set(a, 'GridColor', 'k'); catch, end
+end
+
 % ---- Sliders down the right-hand side
 % [NEW] row spacing 0.047 (was 0.058) so ten rows fit above the buttons
 h.sl = struct(); h.txt = struct();
@@ -83,20 +93,20 @@ for k = 1:size(S, 1)
   y = 0.52 - (k-1)*0.047;
   uicontrol(fig, 'Style', 'text', 'Units', 'normalized', ...
             'Position', [0.68 y+0.022 0.17 0.025], 'String', S{k,2}, ...
-            'HorizontalAlignment', 'left', 'BackgroundColor', 'w');
+            'HorizontalAlignment', 'left', 'BackgroundColor', 'w', 'ForegroundColor', 'k');
   h.txt.(S{k,1}) = uicontrol(fig, 'Style', 'text', 'Units', 'normalized', ...
             'Position', [0.88 y+0.022 0.09 0.025], 'String', sprintf(S{k,6}, S{k,5}), ...
-            'HorizontalAlignment', 'right', 'BackgroundColor', 'w');
+            'HorizontalAlignment', 'right', 'BackgroundColor', 'w', 'ForegroundColor', 'k');
   h.sl.(S{k,1}) = uicontrol(fig, 'Style', 'slider', 'Units', 'normalized', ...
             'Position', [0.68 y 0.29 0.022], 'Min', S{k,3}, 'Max', S{k,4}, ...
             'Value', S{k,5}, 'Callback', @(~,~) update(fig));
 end
-h.play = uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Play', ...
+h.play = uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', 'Play', ...
           'Position', [0.68 0.04 0.09 0.045], 'Callback', @(~,~) play_pressed(fig));
-uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Save GIF', ...
+uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', 'Save GIF', ...
           'Position', [0.78 0.04 0.09 0.045], ...
           'Callback', @(~,~) animate(fig, fullfile(here, 'boat_sim.gif')));
-uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Reset', ...
+uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', 'Reset', ...
           'Position', [0.88 0.04 0.09 0.045], 'Callback', @(~,~) reset_sliders(fig));
 
 % ---- [NEW] Preset buttons: load [Kp Ki Kd] for the designs we compare
@@ -104,14 +114,14 @@ presets = {'PI damped', [8 0.0065 0]
            'PI stiff',  [500 2 0]
            'PID A',     [700 15 1600]};
 for k = 1:size(presets, 1)
-  uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', presets{k,1}, ...
+  uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', presets{k,1}, ...
             'Position', [0.07 + (k-1)*0.11, 0.005, 0.10, 0.035], ...
             'Callback', @(~,~) apply_preset(fig, presets{k,2}));
 end
 % ---- [NEW] Hold / clear a run for side-by-side comparison
-uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Hold run', ...
+uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', 'Hold run', ...
           'Position', [0.40 0.005 0.10 0.035], 'Callback', @(~,~) hold_run(fig, true));
-uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'String', 'Clear held', ...
+uicontrol(fig, 'Style', 'pushbutton', 'Units', 'normalized', 'ForegroundColor', 'k', 'BackgroundColor', [0.94 0.94 0.94], 'String', 'Clear held', ...
           'Position', [0.51 0.005 0.10 0.035], 'Callback', @(~,~) hold_run(fig, false));
 
 data.S = S; data.h = h; data.ax = ax; data.p = p;
@@ -222,7 +232,9 @@ else   % [NEW] r = 0: disturbance-only test, so step metrics do not apply
         v.r - sim.x(end)));
 end
 ylabel(ax.x, 'x [m]'); grid(ax.x, 'on');
-legend(ax.x, labels, 'Location', 'southeast');
+lg = legend(ax.x, labels, 'Location', 'southeast');
+try, set(lg, 'TextColor', 'k', 'Color', 'w', 'EdgeColor', [0.5 0.5 0.5]); catch, end
+black_text(ax.x);
 
 % Thrust vs time
 cla(ax.F); hold(ax.F, 'on');
@@ -232,10 +244,11 @@ plot(ax.F, [0 sim.t(end)],  [v.Fmax v.Fmax]/1e3, 'r--');
 plot(ax.F, [0 sim.t(end)], -[v.Fmax v.Fmax]/1e3, 'r--');
 title(ax.F, 'Thrust command (red dashed = engine limit)');
 xlabel(ax.F, 'Time [s]'); ylabel(ax.F, 'F [kN]'); grid(ax.F, 'on');
+black_text(ax.F);
 % [NEW] spec readout box
 text(0.55, 0.98, spec_report(sim, v), 'Parent', ax.F, 'Units', 'normalized', ...
      'VerticalAlignment', 'top', 'FontName', 'Courier', 'FontSize', 8, ...
-     'BackgroundColor', 'w', 'EdgeColor', [0.7 0.7 0.7]);
+     'Color', 'k', 'BackgroundColor', 'w', 'EdgeColor', [0.7 0.7 0.7]);
 
 data.sim = sim; data.v = v;
 set(fig, 'UserData', data);
@@ -287,6 +300,13 @@ function s = pf(c)
 if c, s = 'PASS'; else, s = 'FAIL'; end
 end
 
+% [NEW] Titles and axis labels in black (they default to the theme's text colour).
+function black_text(a)
+set(get(a, 'Title'),  'Color', 'k');
+set(get(a, 'XLabel'), 'Color', 'k');
+set(get(a, 'YLabel'), 'Color', 'k');
+end
+
 % =========================================================================
 function draw_top(fig, k)
 % Top-down view of the boat at time index k.
@@ -308,6 +328,7 @@ axis(a, [xmin xmax -6 6]); axis(a, 'equal'); set(a, 'YTick', []);
 xlim(a, [xmin xmax]);
 title(a, sprintf('Top view   t = %4.1f s   x = %5.2f m', sim.t(k), sim.x(k)));
 xlabel(a, 'x [m]   (orange buoy = target)');
+black_text(a);
 end
 
 % =========================================================================
