@@ -92,6 +92,12 @@
     .content { padding: 18px max(16px, env(safe-area-inset-right, 0px)) 18px max(16px, env(safe-area-inset-left, 0px)); min-width: 0; }
     .shell { min-width: 0; }
     header h1 span { display: none; }
+    /* KaTeX pins \tag{n} to the right edge; on narrow screens that lands on the equation. */
+    .eq-block .katex-display > .katex > .katex-html { white-space: nowrap; }
+    .eq-block .katex-display > .katex > .katex-html > .tag { position: relative; display: inline-block; margin-left: 1.2em; }
+    /* Wide display math in prompts and the P/PD/PID table scroll sideways inside themselves, not the page. */
+    .katex-display { overflow-x: auto; overflow-y: hidden; position: relative; }
+    table.cmp { display: block; overflow-x: auto; }
   }
 
   /* ---------- Typography ---------- */
@@ -883,7 +889,7 @@ function plotThrust(A) {
     { x: [0, T, null, 0, T], y: [Fm, Fm, null, -Fm, -Fm], mode: "lines", line: line(C.rose, "dash", 1.5),
       name: `±F_max = ±${Fm.toFixed(0)} N`, hoverinfo: "skip" },
     { x: t, y: thin(A.stepLim.Fcmd), mode: "lines", line: line(C.amber, "dash"),
-      name: `Commanded F_cmd (before limit), peak |F_cmd| = ${fmt(A.specs[2].value, 4)} N`,
+      name: `Commanded F_cmd (pre-limit), peak ${fmt(A.specs[2].value, 4)} N`,
       hovertemplate: "%{y:.0f} N" },
     { x: t, y: thin(A.stepLim.F), mode: "lines", line: line(C.cyan), name: "Applied F (after limit)",
       hovertemplate: "%{y:.0f} N" },
@@ -1042,8 +1048,10 @@ function mathify(s) {
 function texToPlain(s) {
   return s.replace(/\$\$?/g, "")
     .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
-    .replace(/\\zeta/g, "zeta").replace(/\\omega/g, "omega").replace(/\\le/g, "<=")
-    .replace(/\\[,;!]/g, " ").replace(/[{}]/g, "").replace(/\\/g, "");
+    // Greek letters become words with spaces around them, so "2\zeta\omega_n" reads "2 zeta omega_n"
+    .replace(/\\zeta/g, " zeta ").replace(/\\omega/g, " omega").replace(/\\le/g, "<=")
+    .replace(/\\[,;!]/g, " ").replace(/[{}]/g, "").replace(/\\/g, "")
+    .replace(/ {2,}/g, " ").replace(/\( /g, "(").replace(/ ([,.)_])/g, "$1");
 }
 
 /** A row of number cards (label above input), 3 or 4 per row, like the GroupWork apps' form grids. */
@@ -1627,6 +1635,11 @@ function start() {
   // Open the page named in the URL hash (#q4, ...), else the intro. Old #tuner links go to Problem 1.
   const fromHash = location.hash.slice(1) === "tuner" ? "q1" : location.hash.slice(1);
   showPart(selftest ? "q1" : (PARTS().includes(fromHash) ? fromHash : "intro"));
+  // Follow later hash changes too (a #q4 link, a typed URL, back/forward).
+  window.addEventListener("hashchange", () => {
+    const part = location.hash.slice(1) === "tuner" ? "q1" : location.hash.slice(1);
+    if (PARTS().includes(part)) showPart(part);
+  });
 
   // Plotly caches text widths globally, so plots drawn before the web font loads keep
   // too-narrow legends forever. Wait for JetBrains Mono (max 2 s) before the first draw.
