@@ -1,4 +1,4 @@
-%% Isaac: PID    design check for the position loop (Design A)
+%% Isaac: PID design check for the position loop (Design A)
 % Oh B-Rudder (MAE 3260 final group work). Position (surge) model:
 %
 %       m*x'' = -d*x' + F + F_dist
@@ -177,6 +177,7 @@ end
 
 %% 6. Figures (axis labels with units, legends, titles)
 figure('Name', 'Command step');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h1 = plot(t, y, 'LineWidth', 1.5); hold on; xlim([0 40]);
 ref_line(r); ref_line(1.05*r); ref_line(0.95*r);
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
@@ -185,6 +186,7 @@ legend(h1, sprintf('PID: Kp = %g, Ki = %g, Kd = %g', Kp, Ki, Kd), 'Location', 's
 print(fullfile(figdir, 'A1_step_response.png'), '-dpng', '-r150');
 
 figure('Name', 'Thrust');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h2 = plot(t, u/1e3, 'LineWidth', 1.5); hold on; xlim([0 40]);
 ref_line(p.F_max/1e3);
 xlabel('Time [s]'); ylabel('Thrust F [kN]'); grid on;
@@ -193,6 +195,7 @@ legend(h2, 'Thrust command', 'Location', 'northeast');
 print(fullfile(figdir, 'A2_thrust.png'), '-dpng', '-r150');
 
 figure('Name', 'Disturbance');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h3 = plot(t, xd, 'LineWidth', 1.5); hold on; xlim([0 t(end)]);
 ref_line(spec.dist_max); ref_line(0.05);
 xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
@@ -201,10 +204,12 @@ legend(h3, 'Position deviation', 'Location', 'northeast');
 print(fullfile(figdir, 'A3_disturbance.png'), '-dpng', '-r150');
 
 figure('Name', 'Loop gain');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 margin(L); grid on;
 print(fullfile(figdir, 'A4_loopgain_margins.png'), '-dpng', '-r150');
 
 figure('Name', 'Poles');
+try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h5 = plot(real(cl_poles), imag(cl_poles), 'x', 'MarkerSize', 10, 'LineWidth', 2); hold on;
 h6 = plot(-Ki/Kp, 0, 'o', 'MarkerSize', 8, 'LineWidth', 1.5);
 plot([0 0], ylim, 'k:');
