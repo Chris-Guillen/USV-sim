@@ -126,10 +126,12 @@ print(fullfile(figdir, '02_loopgain_P_margins.png'), '-dpng', '-r150');
 zeta_target = 0.7;
 Kd = 2*zeta_target*sqrt(Kp*m) - d;   % [N*s/m]
 fprintf('PD: Kp = %g N/m, Kd = %.0f N*s/m  (zeta target %.1f)\n', Kp, Kd, zeta_target);
-% Real derivative terms need a low-pass filter (noise). Use a pole 10x
-% faster than the zero: C = Kp + Kd*s/(Tf*s + 1).
-Tf = (Kd/Kp)/10;
-C_PD = Kp + Kd*s/(Tf*s + 1);
+% Ideal (unfiltered) PD: C = Kp + Kd*s. The group quotes these unfiltered
+% numbers so they match the zeta = 0.7 design, the A - B*K poles in 5b, and
+% Isaac's table. (A real derivative would need a noise filter,
+% Kd*s/(Tf*s + 1); with Tf = (Kd/Kp)/10 it changes OS to about 2.5% and
+% PM to about 60 deg.)
+C_PD = Kp + Kd*s;
 L_PD = C_PD*G;
 [GM_PD, PM_PD, ~, wc_PD] = margin(L_PD);
 fprintf('    PM = %.1f deg at %.3f rad/s\n\n', PM_PD, wc_PD);
@@ -154,8 +156,8 @@ print(fullfile(figdir, '03_loopgain_PD_margins.png'), '-dpng', '-r150');
 %   zeta = (d + Kd) / (2*sqrt(Kp*m))
 % Step 4. Check numerically: for a complex pole pair lambda,
 %   wn = |lambda|   and   zeta = -real(lambda)/|lambda|.
-% This F = Kp*(r - x) - Kd*x' is the "derivative on the measurement" law used
-% in section 6 (without the small noise filter Tf).
+% This F = Kp*(r - x) - Kd*x' is exactly the "derivative on the measurement"
+% law used in section 6, so its step response has these same poles.
 K_P  = [Kp 0];
 K_PD = [Kp Kd];
 A_cl_P  = A - B*K_P;
@@ -224,7 +226,10 @@ fprintf('Peak thrust: P = %.0f N, PD = %.0f N, limit F_max = %.0f N\n', ...
 % never goes away). PD has the same offset, since derivative action does
 % nothing at steady state. Isaac's integral term is what removes it.
 S_P  = feedback(G, Kp);
-S_PD = feedback(G, C_PD);
+% PD: written from section 5b's closed loop, x' = A_cl x + Bd F_dist. Same
+% result as feedback(G, C_PD), but it also runs in Octave, which cannot
+% convert the improper C_PD = Kp + Kd*s to state space.
+S_PD = ss(A_cl_PD, Bd, C(1,:), 0);
 xd_P  = p.F_dist*step(S_P,  t);
 xd_PD = p.F_dist*step(S_PD, t);
 figure('Name', 'Disturbance');

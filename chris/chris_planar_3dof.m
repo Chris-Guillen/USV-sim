@@ -211,7 +211,7 @@ fprintf('  max |x| difference linear vs nonlinear = %.3f m\n', max(abs(xN - xL))
 fprintf('  max |y| difference linear vs nonlinear = %.3f m\n', max(abs(yN - yL)));
 fprintf('  peak thrust %.0f N (limit %.0f), peak rudder %.1f deg\n', max(S(:,7)), p.F_max, rad2deg(max(abs(S(:,8)))));
 mX = step_metrics(t, Ylin(:,1), x_ref);
-fprintf('  surge step (linear): OS %.1f %%, Ts(2%%) %.1f s (chris_position_ss: 2.5 %%, 10.6 s, it filters the derivative)\n\n', ...
+fprintf('  surge step (linear): OS %.1f %%, Ts(2%%) %.1f s (chris_position_ss: 4.6 %%, 12.5 s)\n\n', ...
         mX.overshoot_pct, mX.settling_time);
 
 figure('Name', 'Planar, top view', 'Position', [100 100 1000 420]);
