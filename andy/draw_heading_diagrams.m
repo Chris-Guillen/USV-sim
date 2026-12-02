@@ -1,9 +1,10 @@
 function draw_heading_diagrams(figdir)
 %DRAW_HEADING_DIAGRAMS  Clean block diagrams for the heading-control section.
-%   Generates 3 diagrams:
-%     1. Open loop: rudder command (+ disturbance) -> yaw dynamics -> heading
-%     2. Closed loop: forward PD K(s), disturbance torque, ideal sensor
-%     3. Closed loop: forward PD K(s), plus compass filter 1/(tau_f*s+1) and noise
+%   Generates 3 diagrams that match the system simulated in andy_heading.m
+%   (same symbols: r reference, u rudder, d disturbance, n noise, y heading):
+%     1. Open loop: u (+ d) -> Nomoto yaw rate K/(Ts+1) -> 1/s -> heading y
+%     2. Closed loop, 2-DOF: u = Kp*r - K2(s)*y, ideal sensor
+%     3. Same, with compass noise n and sensor filter F(s) = 1/(tau_f*s+1)
 %
 %   The function is robust to unwritable directories: if figdir cannot be
 %   created or written to, it falls back to the system temp directory.
@@ -102,101 +103,107 @@ function diagram_open()
         'Color', 'k');
     arrow(0.5, 3, 2.65, 3);
 
-    % Disturbance summing junction
+    % Disturbance summing junction (d = equivalent rudder offset)
     sumj(3, 3);
     text(2.45, 3.55, '+', 'FontSize', 12, 'Color', 'k');
     text(3.45, 3.95, '+', 'FontSize', 12, 'Color', 'k');
     arrow(3, 5.0, 3, 3.35);
-    text(3, 5.35, '$T_d$  (wind/current)', 'FontSize', 11, ...
+    text(3, 5.35, '$d$  (wind/current)', 'FontSize', 11, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 
-    % Plant G(s)
+    % Nomoto yaw-rate dynamics
     arrow(3.35, 3, 5.0, 3);
-    box(6.5, 3, 3.0, 1.5, '$G(s)=\frac{1}{Is+b}$');
+    box(6.5, 3, 3.0, 1.5, '$\frac{K}{Ts+1}$');
 
     % Output yaw rate
     arrow(8.0, 3, 9.6, 3);
-    text(8.8, 3.5, '$\omega$', 'FontSize', 11, ...
+    text(8.8, 3.5, '$\dot{y}$', 'FontSize', 11, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 
-    % Integrator
+    % Integrator: yaw rate -> heading
     box(10.8, 3, 1.8, 1.5, '$\frac{1}{s}$');
 
     % Output heading
     arrow(11.7, 3, 14.4, 3);
-    text(15.0, 3.0, '$\theta$', 'FontSize', 13, ...
+    text(15.0, 3.0, '$y$', 'FontSize', 13, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 
     % Legend
     draw_legend_box(8, 0.6, 14.6, 0.6, ...
-        'u: rudder   |   T_d: wind/current   |   G(s): yaw dynamics   |   \omega: yaw rate   |   \theta: heading');
+        'u: rudder   |   d: disturbance (equivalent rudder offset)   |   dy/dt: yaw rate   |   y: heading');
 
     % Equations / notes
-    text(0.0, -0.6, '$G(s)=\frac{\omega(s)}{U(s)}=\frac{1}{Is+b}, \;\; \frac{\theta(s)}{U(s)}=\frac{1}{s(Is+b)}$', ...
+    text(0.0, -0.6, '$G(s)=\frac{Y(s)}{U(s)}=\frac{K}{s(Ts+1)}$  (first-order Nomoto, $K$ and $T$ from params.m)', ...
         'FontSize', 10.5, 'Color', 'k', 'Interpreter', 'latex');
-    text(0.0, -1.8, 'Nomoto form: $G(s)=\frac{K}{Ts+1}$ with $K=\frac{1}{b}$, $T=\frac{I}{b}$', ...
+    text(0.0, -1.8, 'Rudder angle sets the steady yaw rate $K u$; the $\frac{1}{s}$ turns yaw rate into heading.', ...
         'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
-    text(0.0, -2.8, 'Open loop: heading drifts under any disturbance; no feedback to reject $T_d$.', ...
+    text(0.0, -2.8, 'Open loop: heading drifts under any disturbance; no feedback to reject $d$.', ...
         'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
+end
+
+%% ======================================================= SHARED FORWARD PATH
+% Diagrams 2 and 3 share the forward path of andy_heading.m's 2-DOF loop:
+%   r -> Kp -> (+/-) -> u -> (+ d) -> G(s) -> y
+function forward_path_2dof()
+    % Reference and its gain Kp
+    text(0.0, 3.0, '$r$', 'FontSize', 13, 'HorizontalAlignment', 'center', ...
+        'Color', 'k', 'Interpreter', 'latex');
+    arrow(0.4, 3, 1.0, 3);
+    box(1.6, 3, 1.2, 1.3, '$K_p$');
+
+    % Input summing junction (feedback enters from below with a minus)
+    arrow(2.2, 3, 2.85, 3);
+    sumj(3.2, 3);
+    text(2.55, 3.55, '+', 'FontSize', 12, 'Color', 'k');
+    text(3.55, 2.25, '-', 'FontSize', 16, 'Color', 'k');
+
+    % Control input
+    arrow(3.55, 3, 5.05, 3);
+    text(4.3, 3.5, '$u$', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Disturbance summing junction
+    sumj(5.4, 3);
+    text(4.85, 3.55, '+', 'FontSize', 12, 'Color', 'k');
+    text(5.85, 3.95, '+', 'FontSize', 12, 'Color', 'k');
+    arrow(5.4, 5.0, 5.4, 3.35);
+    text(5.4, 5.35, '$d$  (wind/current)', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Plant
+    arrow(5.75, 3, 7.0, 3);
+    box(8.75, 3, 3.5, 1.5, '$G(s)=\frac{K}{s(Ts+1)}$');
+
+    % Measurement tap and output
+    line_only([10.5 13.0], [3 3]);
+    dot(13.0, 3);
+    arrow(13.0, 3, 14.4, 3);
+    text(15.0, 3.0, '$y$', 'FontSize', 13, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 end
 
 %% ================================================================ DIAGRAM 2
 function diagram_closed_pd()
-    text(8, 6.0, 'Closed loop: forward PD $K(s)$, disturbance $T_d$, ideal sensor', ...
+    text(8, 6.0, 'Closed loop: PD on the measurement, disturbance d, ideal sensor', ...
         'FontSize', 15, 'FontWeight', 'bold', ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+        'HorizontalAlignment', 'center', 'Color', 'k');
+    forward_path_2dof();
 
-    % Reference
-    text(0.0, 3.0, '$r$', 'FontSize', 13, 'HorizontalAlignment', 'center', ...
-        'Color', 'k', 'Interpreter', 'latex');
-    arrow(0.7, 3, 1.05, 3);
-
-    % Forward controller K(s)
-    box(2.2, 3, 2.4, 1.5, '$K(s)=K_p+\frac{K_d s}{T_n s+1}$');
-
-    % Input summing junction
-    arrow(3.4, 3, 3.65, 3);
-    sumj(4, 3);
-    text(3.45, 3.55, '+', 'FontSize', 12, 'Color', 'k');
-    text(4.4, 2.25, '-', 'FontSize', 16, 'Color', 'k');
-
-    % Control input
-    arrow(4.35, 3, 6.05, 3);
-    text(5.2, 3.5, '$u$', 'FontSize', 11, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Disturbance summing junction
-    sumj(6.4, 3);
-    text(5.85, 3.55, '+', 'FontSize', 12, 'Color', 'k');
-    text(6.85, 3.95, '+', 'FontSize', 12, 'Color', 'k');
-    arrow(6.4, 5.0, 6.4, 3.35);
-    text(6.4, 5.35, '$T_d$  (wind/current)', 'FontSize', 11, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Plant
-    arrow(6.75, 3, 7.5, 3);
-    box(9, 3, 3.0, 1.5, '$G(s)=\frac{1}{Is+b}$');
-
-    % Measurement tap
-    line_only([10.5 12.0], [3 3]);
-    dot(12.0, 3);
-    arrow(12.0, 3, 14.4, 3);
-    text(15.0, 3.0, '$\theta$', 'FontSize', 13, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Feedback path (unity)
-    line_only([12.0 12.0], [3 1]);
-    line_only([12.0 4.0], [1 1]);
-    arrow(4.0, 1, 4.0, 2.65);
+    % Feedback path: y -> K2(s) -> minus input of the summing junction
+    line_only([13.0 13.0], [3 1]);
+    arrow(13.0, 1, 10.1, 1);
+    box(8.3, 1, 3.6, 1.3, '$K_2(s)=K_p+\frac{K_d s}{T_n s+1}$');
+    line_only([6.5 3.2], [1 1]);
+    arrow(3.2, 1, 3.2, 2.65);
 
     % Legend
     draw_legend_box(8, -0.7, 14.6, 0.65, ...
-        'r: reference heading   |   \theta: output heading   |   u: rudder   |   T_d: disturbance   |   K(s): forward PD');
+        'r: reference heading   |   y: heading   |   u: rudder   |   d: disturbance   |   K_2(s): PD on the measurement');
 
     % Equations
-    text(0.0, -1.8, '$\frac{\theta(s)}{R(s)}=\frac{K(s)G(s)}{1+K(s)G(s)}, \;\; \frac{\theta(s)}{T_d(s)}=\frac{G(s)}{1+K(s)G(s)}$', ...
+    text(0.0, -1.8, '$u = K_p\,r - K_2(s)\,y: \quad \frac{Y(s)}{R(s)}=\frac{K_p\,G(s)}{1+K_2(s)G(s)}, \;\; \frac{Y(s)}{D(s)}=\frac{G(s)}{1+K_2(s)G(s)}$', ...
         'FontSize', 10.5, 'Color', 'k', 'Interpreter', 'latex');
-    text(0.0, -3.0, 'Forward PD (filtered): $K(s)=K_p+\frac{K_d s}{T_n s+1}$', ...
+    text(0.0, -3.0, 'PD on the measurement: a reference step gives no derivative kick ($u(0^+) = K_p r$).', ...
         'FontSize', 10, 'Color', 'k', 'Interpreter', 'latex');
     text(0.0, -3.9, '$T_n$: derivative filter time constant (makes the D-term proper and noise-tolerant).', ...
         'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
@@ -204,80 +211,44 @@ end
 
 %% ================================================================ DIAGRAM 3
 function diagram_closed_pd_filter()
-    text(8, 6.0, 'Closed loop: PD forward, compass filter, sensor noise', ...
+    text(8, 6.0, 'Closed loop: PD on the measurement, compass filter, sensor noise', ...
         'FontSize', 15, 'FontWeight', 'bold', ...
         'HorizontalAlignment', 'center', 'Color', 'k');
+    forward_path_2dof();
 
-    % Reference
-    text(0.0, 3.0, '$r$', 'FontSize', 13, 'HorizontalAlignment', 'center', ...
-        'Color', 'k', 'Interpreter', 'latex');
-    arrow(0.7, 3, 1.05, 3);
-
-    % Forward controller K(s)
-    box(2.2, 3, 2.4, 1.5, '$K(s)=K_p+\frac{K_d s}{T_n s+1}$');
-
-    % Input summing junction
-    arrow(3.4, 3, 3.65, 3);
-    sumj(4, 3);
-    text(3.45, 3.55, '+', 'FontSize', 12, 'Color', 'k');
-    text(4.4, 2.25, '-', 'FontSize', 16, 'Color', 'k');
-
-    % Control input
-    arrow(4.35, 3, 6.05, 3);
-    text(5.2, 3.5, '$u$', 'FontSize', 11, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Disturbance summing junction
-    sumj(6.4, 3);
-    text(5.85, 3.55, '+', 'FontSize', 12, 'Color', 'k');
-    text(6.85, 3.95, '+', 'FontSize', 12, 'Color', 'k');
-    arrow(6.4, 5.0, 6.4, 3.35);
-    text(6.4, 5.35, '$T_d$  (wind/current)', 'FontSize', 11, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Plant
-    arrow(6.75, 3, 7.5, 3);
-    box(9, 3, 3.0, 1.5, '$G(s)=\frac{1}{Is+b}$');
-
-    % Measurement tap
-    line_only([10.5 12.0], [3 3]);
-    dot(12.0, 3);
-    arrow(12.0, 3, 14.4, 3);
-    text(15.0, 3.0, '$\theta$', 'FontSize', 13, ...
-        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-
-    % Feedback path with sensor noise
-    line_only([12.0 12.0], [3 1.35]);
-    sumj(12.0, 1);
-    text(12.25, 1.6, '+', 'FontSize', 12, 'Color', 'k');
-    text(12.25, 0.35, '+', 'FontSize', 12, 'Color', 'k');
-    arrow(12.0, -0.6, 12.0, 0.65);
-    text(12.0, -1.05, '$n$  (compass/GPS noise)', 'FontSize', 11, ...
+    % Feedback path with sensor noise: y -> (+ n) -> F(s) -> K2(s) -> minus input
+    line_only([13.0 13.0], [3 1.35]);
+    sumj(13.0, 1);
+    text(13.25, 1.6, '+', 'FontSize', 12, 'Color', 'k');
+    text(13.25, 0.35, '+', 'FontSize', 12, 'Color', 'k');
+    arrow(13.0, -0.6, 13.0, 0.65);
+    text(13.0, -1.05, '$n$  (compass/GPS noise)', 'FontSize', 11, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 
     % Sensor low-pass filter F(s)
-    arrow(11.65, 1, 10.55, 1);
-    text(11.1, 1.45, '$\theta+n$', 'FontSize', 10, ...
+    arrow(12.65, 1, 11.9, 1);
+    text(12.25, 1.45, '$y+n$', 'FontSize', 10, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-    box(9.4, 1, 2.4, 1.3, '$F(s)=\frac{1}{\tau_f s+1}$');
+    box(10.8, 1, 2.2, 1.3, '$F(s)=\frac{1}{\tau_f s+1}$');
 
-    % Feedback path continues to the input summing junction
-    arrow(8.2, 1, 7.2, 1);
-    text(7.7, 1.45, '$\theta_{meas}$', 'FontSize', 10, ...
+    % Controller on the measured heading
+    arrow(9.7, 1, 8.9, 1);
+    text(9.3, 1.45, '$y_{meas}$', 'FontSize', 10, ...
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
-    line_only([7.2 4.0], [1 1]);
-    arrow(4.0, 1, 4.0, 2.65);
+    box(7.1, 1, 3.6, 1.3, '$K_2(s)=K_p+\frac{K_d s}{T_n s+1}$');
+    line_only([5.3 3.2], [1 1]);
+    arrow(3.2, 1, 3.2, 2.65);
 
     % Legend
     draw_legend_box(8, -2.2, 14.6, 0.65, ...
-        'r: reference   |   \theta: output   |   n: noise   |   \theta_{meas}: measured   |   F(s): compass filter   |   K(s): forward PD');
+        'r: reference   |   y: heading   |   n: noise   |   y_{meas}: measured   |   F(s): compass filter   |   K_2(s): PD on measurement');
 
     % Equations
-    text(0.0, -3.2, '$\frac{\theta(s)}{R(s)}=\frac{K(s)G(s)}{1+K(s)F(s)G(s)}, \;\; \frac{\theta(s)}{T_d(s)}=\frac{G(s)}{1+K(s)F(s)G(s)}$', ...
+    text(0.0, -3.2, '$\frac{Y(s)}{R(s)}=\frac{K_p\,G(s)}{1+K_2(s)F(s)G(s)}, \;\; \frac{Y(s)}{D(s)}=\frac{G(s)}{1+K_2(s)F(s)G(s)}$', ...
         'FontSize', 10.5, 'Color', 'k', 'Interpreter', 'latex');
-    text(0.0, -4.2, '$\frac{\theta(s)}{N(s)}=\frac{-K(s)F(s)G(s)}{1+K(s)F(s)G(s)}$', ...
+    text(0.0, -4.2, '$\frac{Y(s)}{N(s)}=\frac{-K_2(s)F(s)G(s)}{1+K_2(s)F(s)G(s)}$', ...
         'FontSize', 10.5, 'Color', 'k', 'Interpreter', 'latex');
-    text(0.0, -5.0, '$F(s)=\frac{1}{\tau_f s+1}$ is the compass/GPS filter; $T_n$ filters the D-term inside $K(s)$.', ...
+    text(0.0, -5.0, '$F(s)=\frac{1}{\tau_f s+1}$ is the compass/GPS filter; $T_n$ filters the D-term inside $K_2(s)$.', ...
         'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
 end
 
