@@ -16,20 +16,21 @@
   If params.m changes, update the BOAT constants block below.
 
   URL options:
-    #tuner     open straight on the tuner instead of the intro
+    #q1 … #q9  open straight on a problem
     ?selftest  run the built-in numerical checks (results under the tuner)
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Oh B-Rudder — Surge PID Control</title>
+<title>Oh B-Rudder</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<!-- KaTeX's stylesheet is left out of the claude.ai build (its CSP blocks it); math then renders as MathML. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" id="katexCss">
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 
 <style>
@@ -47,10 +48,11 @@
     --muted: #8B92A5;
     --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
     --sans: "Inter", system-ui, "Segoe UI", sans-serif;
+    color-scheme: dark;   /* single dark look by design: native controls follow it */
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
-  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 
   /* ---------- Header ---------- */
   header {
@@ -81,13 +83,15 @@
   .nav-btn.active { border-color: var(--amber); color: var(--amber); }
   @media (max-width: 900px) {
     .shell { flex-direction: column-reverse; }
-    /* Phone/tablet: nav becomes one horizontally scrolling strip of short buttons */
-    nav { width: auto; display: flex; gap: 6px; border-left: 0; border-top: 1px solid var(--line);
-          padding: 8px; overflow-x: auto; overflow-y: hidden; flex-shrink: 0; }
+    /* Nav becomes one swipeable row of compact buttons; it scrolls inside itself, never the page. */
+    nav { width: auto; min-width: 0; display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden;
+          border-left: 0; border-top: 1px solid var(--line); padding: 8px; }
     #problemNav { display: contents; }
     nav .label, .nav-btn small { display: none; }
-    .nav-btn { margin: 0; width: auto; flex-shrink: 0; white-space: nowrap; }
-    .content { padding: 18px; }
+    .nav-btn { margin: 0; width: auto; flex: 0 0 auto; white-space: nowrap; }
+    .content { padding: 18px max(16px, env(safe-area-inset-right, 0px)) 18px max(16px, env(safe-area-inset-left, 0px)); min-width: 0; }
+    .shell { min-width: 0; }
+    header h1 span { display: none; }
   }
 
   /* ---------- Typography ---------- */
@@ -114,7 +118,8 @@
 
   /* ---------- Tuner layout ---------- */
   .app-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; align-items: start; }
-  @media (max-width: 1100px) { .app-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .app-grid { grid-template-columns: minmax(0, 1fr); } }
+  .app-grid > * { min-width: 0; }
   .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
   .card h5 { margin: 0 0 10px; font: 500 11px var(--mono); color: var(--muted); letter-spacing: .1em; }
   .hint { color: var(--muted); font-size: 11.5px; line-height: 1.5; margin: 8px 0 0; }
@@ -158,29 +163,15 @@
   .run-btn:hover { filter: brightness(1.08); }
   .run-btn:disabled { opacity: .6; cursor: progress; }
 
-  /* Spec tiles */
-  .status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
-  @media (max-width: 1300px) { .status { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-family: var(--mono); }
-  .tile .name { font-size: 11px; color: var(--muted); letter-spacing: .03em; }
-  .tile .value { font-size: 20px; font-weight: 600; margin: 2px 0; }
-  .tile .verdict { font-size: 12px; font-weight: 600; }
-  .tile.pass { border-color: var(--cyan); } .tile.pass .verdict { color: var(--cyan); }
-  .tile.fail { border-color: var(--rose); } .tile.fail .verdict { color: var(--rose); }
-
-  /* Live closed-loop box */
-  .live { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
-  @media (max-width: 1500px) { .live { grid-template-columns: 1fr; } }
-  .live .eq { overflow-x: auto; }
-  .cap { font: 11px var(--mono); color: var(--muted); letter-spacing: .03em; }
-  .stab { margin-top: 8px; padding: 8px 12px; border-radius: 6px; font: 12px/1.6 var(--mono); border: 1px solid var(--line); }
-  .stab.pass { border-color: var(--cyan); color: var(--cyan); }
-  .stab.fail { border-color: var(--rose); color: var(--rose); }
+  /* Small live pass/fail line under the spec inputs (the values themselves are in the plot legends). */
+  .spec-check { margin-top: 10px; font: 11.5px/1.7 var(--mono); }
+  .spec-check .pass { color: var(--cyan); }
+  .spec-check .fail { color: var(--rose); }
 
   /* Plots */
   .plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   @media (max-width: 1300px) { .plots { grid-template-columns: 1fr; } }
-  .plot { height: 430px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .plot { height: 470px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 
   .banner { display: none; margin: 12px 20px 0; padding: 10px 14px; border: 1px solid var(--rose); color: var(--rose); border-radius: 6px; font: 12.5px var(--mono); }
   /* ---------- Problem pages ---------- */
@@ -188,11 +179,14 @@
   h3.problem-title { font: 600 15px var(--mono); color: var(--cyan); margin: 0 0 10px; }
   h4.part-title { font: 600 13px var(--mono); margin: 22px 0 8px; }
   .tuner-slot { margin: 6px 0 4px; }
-  .reflection-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+  /* Answer parts: "a) Title" heading, an instructions line, then number cards and/or a text box. */
+  p.instructions { font-size: 14.5px; line-height: 1.65; margin: 0 0 16px; }
+  .reflection-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 14px; }
   .reflection-box textarea {
     width: 100%; min-height: 90px; resize: vertical; padding: 10px 12px; border-radius: 5px;
     border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans);
   }
+  .reflection-box textarea::placeholder { color: var(--muted); }
   .reflection-box textarea:focus { outline: none; border-color: var(--amber); }
   .cap-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
   .cap-status { font: 11px var(--mono); color: var(--cyan); }
@@ -210,11 +204,9 @@
   .thumb { position: relative; width: 90px; height: 120px; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
   .err { font: 11px var(--mono); color: var(--rose); margin: 6px 0 0; }
-  .match-banner { margin-top: 12px; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--line); font: 12.5px/1.6 var(--mono); }
+  .match-banner { margin-top: 16px; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--line); font: 12.5px/1.6 var(--mono); }
   .match-banner.match { border-color: var(--cyan); color: var(--cyan); }
   .match-banner.no-match { border-color: var(--rose); color: var(--rose); }
-  .field-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-  .field-row label { display: block; font: 11.5px var(--mono); color: var(--muted); margin-bottom: 4px; }
   table.cmp { width: 100%; border-collapse: collapse; font: 12px var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0 14px; }
   table.cmp th, table.cmp td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; }
   table.cmp th { color: var(--muted); font-weight: 500; }
@@ -228,9 +220,13 @@
   .tools label { display: flex; align-items: center; gap: 8px; font: 11.5px var(--mono); color: var(--text); cursor: pointer; }
   .tools input { accent-color: var(--amber); }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+  .form-grid.one { grid-template-columns: 1fr; }
+  .form-grid.three { grid-template-columns: repeat(3, 1fr); }
+  .form-grid.four { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 900px) { .form-grid.three, .form-grid.four { grid-template-columns: 1fr 1fr; } }
   .field { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
   .field label { display: block; font: 12px var(--mono); color: var(--muted); margin-bottom: 8px; }
-  .field input { width: 100%; }
+  .field input { width: 100%; font-size: 14px; padding: 8px 10px; }
   ul.steps { padding-left: 20px; margin: 0 0 16px; }
   ul.steps li { font-size: 13.5px; line-height: 1.55; margin-bottom: 6px; }
 
@@ -273,16 +269,16 @@
         <p class="text">Requirements (editable in the tuner):</p>
         <div class="req-box" id="reqBox"></div>
 
-        <div class="note-box">Open the tuner directly with <code>index.html#tuner</code>; run the built-in checks with <code>index.html?selftest</code>.</div>
+        <div class="note-box">Every problem that needs the tuner shows it, with your settings carried over. Open a problem directly with <code>index.html#q1</code> … <code>#q9</code>; run the built-in checks with <code>index.html?selftest</code>.</div>
       </div>
     </section>
 
-    <!-- ============== TUNER ============== -->
-    <section id="part-tuner" hidden>
-      <div class="wrap">
-        <h2 class="section-title">Surge tuner</h2>
-        <p class="text">Free play. Each problem page embeds this same tuner, so settings carry over between problems.</p>
-        <div class="tuner-slot">
+    <!-- ============== TUNER (markup only) ==============
+         Not a page of its own: showPart() moves #tunerApp into whichever problem
+         is open (Problems 1-8), so there is one tuner and its settings carry over. -->
+    <div id="tunerHome" hidden>
+      <div>
+        <div>
         <div class="app-grid" id="tunerApp">
 
           <!-- Left column: inputs -->
@@ -341,6 +337,7 @@
                 <span>t<sub>s</sub> (2%) &lt; [s]</span><input type="number" id="specTs" min="0" step="1">
                 <span>max |F<sub>cmd</sub>| ≤ [N]</span><input type="number" id="specF" min="0" step="10">
               </div>
+              <div class="spec-check" id="specCheck"></div>
               <p class="hint">M<sub>O</sub> and t<sub>s</sub> are measured on the simulated boat with the limit / anti-windup settings above. The thrust check uses the commanded thrust before the limit.</p>
             </div>
 
@@ -352,14 +349,8 @@
 
           <!-- Right column: results -->
           <div>
-            <div class="status" id="statusTiles"></div>
-            <div class="card">
-              <div class="live">
-                <div class="eq"><div class="cap">CHARACTERISTIC POLYNOMIAL</div><div id="eqPoly"></div></div>
-                <div class="eq"><div class="cap">ROUTH–HURWITZ BOUND</div><div id="eqRouth"></div></div>
-              </div>
-              <div class="stab" id="stabMsg"></div>
-            </div>
+            <!-- Values live in the plot legends (as in the GroupWork apps); the
+                 polynomial and Routh bound are on the Intro page. -->
             <div class="plots">
               <div class="plot" id="plotStep"></div>
               <div class="plot" id="plotThrust"></div>
@@ -374,7 +365,7 @@
         </div>
         </div>
       </div>
-    </section>
+    </div>
 
     <!-- ============== PROBLEMS (built by renderProblems) ============== -->
     <div id="problems"></div>
@@ -406,8 +397,6 @@
   <nav>
     <p class="label">BACKGROUND</p>
     <button class="nav-btn active" data-part="intro">Intro<small>Boat, PID law &amp; the app</small></button>
-    <p class="label">APP</p>
-    <button class="nav-btn" data-part="tuner">Surge tuner<small>K<sub>P</sub>, K<sub>I</sub>, K<sub>D</sub> or ζ, ω<sub>n</sub>, p<sub>3</sub></small></button>
     <div id="problemNav"></div>
     <p class="label">SUBMIT</p>
     <button class="nav-btn" data-part="submit">Submission<small>Export your PDF</small></button>
@@ -731,23 +720,18 @@ function renderRequirements() {
     <p class="note">Step command r = ${state.r} m. Disturbance test: F<sub>dist</sub> = ${state.Fdist} N with r = 0.</p>`;
 }
 
-function renderTiles(A) {
-  const tiles = A.specs.map(s => {
-    const shownValue = s.key === "F" ? fmt(s.value, 4) : fmt(s.value, 3);
-    return `<div class="tile ${s.pass ? "pass" : "fail"}">
-      <div class="name">${s.name.replace(/_(\w)/, "<sub>$1</sub>")} ${s.op === "<" ? "&lt;" : "≤"} ${s.limit} ${s.unit}</div>
-      <div class="value">${shownValue} ${s.unit}</div>
-      <div class="verdict">${s.pass ? "✓ PASS" : "✗ FAIL"}</div></div>`;
-  });
-  const allPass = A.specs.every(s => s.pass) && A.rh.stable;
-  tiles.push(`<div class="tile ${allPass ? "pass" : "fail"}">
-      <div class="name">All specs + stable</div>
-      <div class="value">${A.specs.filter(s => s.pass).length} / 3</div>
-      <div class="verdict">${allPass ? "✓ DESIGN PASSES" : (A.rh.stable ? "✗ NOT YET" : A.rh.marginal ? "✗ K<sub>I</sub> = 0: MARGINAL" : "✗ NOT STABLE")}</div></div>`);
-  $("statusTiles").innerHTML = tiles.join("");
+/** One small ✓/✗ per spec plus stability, under the spec inputs. The numbers are in the plot legends. */
+function renderSpecCheck(A) {
+  const mark = (ok, text) => `<span class="${ok ? "pass" : "fail"}">${ok ? "✓" : "✗"} ${text}</span>`;
+  const [os, ts, F] = A.specs;
+  const stab = A.rh.stable ? mark(true, "stable") : mark(false, A.rh.marginal ? "marginal (K<sub>I</sub> = 0)" : "unstable");
+  $("specCheck").innerHTML = [mark(os.pass, "M<sub>O</sub>"), mark(ts.pass, "t<sub>s</sub>"),
+    mark(F.pass, "|F<sub>cmd</sub>|"), stab].join(" &nbsp;·&nbsp; ");
 }
 
-function tex(id, src) { katex.render(src, $(id), { displayMode: true, throwOnError: false }); }
+// With KaTeX's stylesheet, render HTML (+ hidden MathML); without it (claude.ai build), MathML only.
+const KATEX_OUTPUT = document.getElementById("katexCss") ? "htmlAndMathml" : "mathml";
+function tex(id, src) { katex.render(src, $(id), { displayMode: true, throwOnError: false, output: KATEX_OUTPUT }); }
 
 /** Equations that never change: rendered once on the intro page. */
 function renderStaticEquations() {
@@ -765,35 +749,9 @@ function renderStaticEquations() {
   \end{aligned}`);
 }
 
-/** Live equations and the stability message on the tuner page. */
+/** Gains readout for the dominant-pole mode. */
 function renderEquations(A) {
-  const { m, d } = BOAT;
   const { Kp, Ki, Kd } = A.g;
-  const n = num;   // plain digits for KaTeX
-  tex("eqPoly", String.raw`${n(m)}\,s^3 + ${n(d + Kd)}\,s^2 + ${n(Kp)}\,s + ${n(Ki)}`);
-  const ok = A.rh.stable;
-  tex("eqRouth", String.raw`K_I < \frac{(d+K_D)K_P}{m} = ${n(A.rh.KiMax)}\quad(K_I = ${n(Ki)}\ ${ok ? String.raw`\checkmark` : String.raw`\times`})`);
-
-  const msg = $("stabMsg");
-  const poleList = A.poles.map(fmtRoot).join(", ");
-  if (A.rh.stable) {
-    msg.className = "stab pass";
-    msg.innerHTML = `✓ STABLE · poles: ${poleList} rad/s`;
-  } else if (A.rh.marginal) {
-    msg.className = "stab fail";
-    msg.innerHTML = `K<sub>I</sub> = 0 (PD): root at s = 0 cancels the zero of X/R, so the step is fine, but F<sub>dist</sub> leaves an offset
-      F<sub>dist</sub>/K<sub>P</sub> = ${fmt(state.Fdist / Kp, 3)} m · poles: ${poleList} rad/s`;
-  } else {
-    const why = [
-      Kp <= 0 && "K<sub>P</sub> ≤ 0",
-      BOAT.d + Kd <= 0 && "d + K<sub>D</sub> ≤ 0",
-      Ki >= A.rh.KiMax && "K<sub>I</sub> above Routh bound",
-      Ki < 0 && "K<sub>I</sub> < 0",
-    ].filter(Boolean).join(", ");
-    msg.className = "stab fail";
-    msg.innerHTML = `✗ UNSTABLE (${why}) · poles: ${poleList} rad/s`;
-  }
-
   if (state.mode === "poles") {
     $("poleGains").innerHTML = `<div><span>K<sub>P</sub></span><span>${fmt(Kp, 4)} N/m</span></div>
       <div><span>K<sub>I</sub></span><span>${fmt(Ki, 4)} N/(m·s)</span></div>
@@ -818,7 +776,7 @@ function baseLayout(title, xTitle, yTitle) {
   return {
     title: { text: title, font: { size: 12.5 }, x: 0.02, xanchor: "left" },
     font: FONT, paper_bgcolor: C.panel, plot_bgcolor: C.panel,
-    margin: { l: 64, r: 16, t: 40, b: 110 },
+    margin: { l: 64, r: 16, t: 40, b: 132 },
     xaxis: axis(xTitle), yaxis: axis(yTitle),
     legend: { orientation: "v", x: 0, y: -0.24, yanchor: "top", font: { size: 10.5 } },
     hoverlabel: { bgcolor: C.panel2, bordercolor: C.line, font: { family: FONT.family, color: C.text } },
@@ -869,13 +827,17 @@ function plotPoles(A) {
       name: `Re(s) = −4/t_s = ${fmt(-sigma, 3)}`, hoverinfo: "skip" },
     { x: [0, xLine, null, 0, xLine], y: [0, -xLine * slope, null, 0, xLine * slope], mode: "lines",
       line: line(C.pink, "dashdot", 1.5), name: `ζ = ${fmt(z, 3)} (M_O = ${state.specOS}%)`, hoverinfo: "skip" },
-    { x: reals, y: imags, mode: "markers", name: "Closed-loop poles",
+    { x: reals, y: imags, mode: "markers",
+      name: `Closed-loop poles: ${A.rh.stable ? "stable" : A.rh.marginal ? "marginal (K_I = 0)" : "UNSTABLE"}`,
       marker: { symbol: "x-thin", size: 13, line: { width: 3, color: C.cyan }, color: C.cyan },
       hovertemplate: "pole: %{x:.4f} %{y:+.4f}j<extra></extra>" },
   ];
   if (zero !== null) traces.push({ x: [zero], y: [0], mode: "markers", name: "Zero of X/R (−K_I/K_P)",
     marker: { symbol: "circle-open", size: 12, color: C.rose, line: { width: 2.5, color: C.rose } },
     hovertemplate: "zero: %{x:.4f}<extra></extra>" });
+  // Legend-only entry: the Routh bound for the current K_P, K_D.
+  traces.push({ x: [null], y: [null], mode: "markers", marker: { size: 0, color: C.panel },
+    name: `Routh: K_I < ${fmt(A.rh.KiMax, 4)} (K_I = ${num(Ki)})` });
 
   const layout = baseLayout("Closed loop poles", "Re(s) [rad/s]", "Im(s) [rad/s]");
   layout.hovermode = "closest";
@@ -895,9 +857,19 @@ function plotStep(A) {
     { x: t, y: thin(A.stepLim.x), mode: "lines", line: line(C.cyan), name: `Boat (${settingsLabel()})`,
       hovertemplate: "%{y:.3f} m" },
   ];
+  // Peak line: value and overshoot shown in the legend, like the GroupWork step plots.
+  const xs = A.stepLim.x.filter(Number.isFinite), peak = xs.length ? Math.max(...xs) : NaN;
+  const os = A.metrics.overshoot;
+  traces.push(Number.isFinite(peak) && os > 0 && peak < 20 * r
+    ? { x: [0, state.Tend], y: [peak, peak], mode: "lines", line: line(C.rose, "dot", 1.5),
+        name: `Peak = ${fmt(peak, 4)} m (M_O = ${fmt(os, 3)} %)`, hoverinfo: "skip" }
+    : { x: [null], y: [null], mode: "lines", line: line(C.rose, "dot", 1.5),
+        name: Number.isFinite(os) && os <= 0 ? "Peak: no overshoot (M_O = 0 %)" : "Peak: none (diverges)" });
   if (Number.isFinite(A.metrics.settling) && A.metrics.settling > 0 && A.metrics.settling <= state.Tend) {
     traces.push({ x: [A.metrics.settling, A.metrics.settling], y: [0, r], mode: "lines", line: line(C.pink, "dashdot", 1.5),
       name: `Settling time t_s = ${fmt(A.metrics.settling, 3)} s`, hoverinfo: "skip" });
+  } else {
+    traces.push({ x: [null], y: [null], mode: "lines", line: line(C.pink, "dashdot", 1.5), name: `Settling time t_s: not settled by ${state.Tend} s` });
   }
   const layout = baseLayout(`Step response (r = ${r} m)`, "time [sec]", "position x(t) [m]");
   layout.xaxis.range = [0, state.Tend];
@@ -910,7 +882,8 @@ function plotThrust(A) {
   const traces = [
     { x: [0, T, null, 0, T], y: [Fm, Fm, null, -Fm, -Fm], mode: "lines", line: line(C.rose, "dash", 1.5),
       name: `±F_max = ±${Fm.toFixed(0)} N`, hoverinfo: "skip" },
-    { x: t, y: thin(A.stepLim.Fcmd), mode: "lines", line: line(C.amber, "dash"), name: "Commanded F_cmd (before limit)",
+    { x: t, y: thin(A.stepLim.Fcmd), mode: "lines", line: line(C.amber, "dash"),
+      name: `Commanded F_cmd (before limit), peak |F_cmd| = ${fmt(A.specs[2].value, 4)} N`,
       hovertemplate: "%{y:.0f} N" },
     { x: t, y: thin(A.stepLim.F), mode: "lines", line: line(C.cyan), name: "Applied F (after limit)",
       hovertemplate: "%{y:.0f} N" },
@@ -954,7 +927,7 @@ function fresh() {
 }
 function update() {
   latest = analyze();
-  renderTiles(latest);
+  renderSpecCheck(latest);
   renderEquations(latest);
   renderRequirements();
   plotPoles(latest); plotStep(latest); plotThrust(latest); plotDist(latest);
@@ -968,78 +941,119 @@ function update() {
 
 // Prompts and answer labels use $...$ (inline) and $$...$$ (display) TeX.
 // mathify() renders them with KaTeX on screen; texToPlain() makes PDF text.
+// Number fields reused across problems: [key, label]. Saved as data-save="<q><part>_<key>".
+const F = {
+  Kp: ["Kp", "K<sub>P</sub> [N/m]"], Ki: ["Ki", "K<sub>I</sub> [N/(m·s)]"], Kd: ["Kd", "K<sub>D</sub> [N·s/m]"],
+  os: ["os", "overshoot [%]"], ts: ["ts", "settling time [s]"], off: ["off", "offset [m]"],
+};
+// Each answer part: { k, title, ask, fields?: [[key, label]...], text?: placeholder }.
 const QUESTIONS = [
   { id: "q1", title: "P only", nav: "P only", sub: "K<sub>I</sub> = K<sub>D</sub> = 0",
     prompt: "Set $K_I = K_D = 0$. Find a $K_P$ that reaches the position target. What overshoot and settling time do you get, " +
             "and what is the steady-state offset under the constant disturbance $F_{dist}$? Show that the offset is $F_{dist}/K_P$.",
-    answers: [["a", "a) Your $K_P$, overshoot and settling time"],
-              ["b", "b) Steady-state offset under $F_{dist}$, and why it equals $F_{dist}/K_P$"]],
+    answers: [
+      { k: "a", title: "Tune", ask: "Record your $K_P$ and the overshoot and settling time it gives.",
+        fields: [F.Kp, F.os, F.ts] },
+      { k: "b", title: "Disturbance offset", ask: "Record the steady-state offset under $F_{dist}$, and show that it equals $F_{dist}/K_P$.",
+        fields: [F.off], text: "Show why the offset is F_dist / K_P here..." }],
     tuner: true, upload: true },
   { id: "q2", title: "Add D", nav: "Add D", sub: "K<sub>P</sub> + K<sub>D</sub>",
     prompt: "Add $K_D$. With $K_D$ added, what happens to overshoot and settling time? " +
             "Explain in terms of damping what $K_D$ does physically for a boat.",
-    answers: [["a", "a) Your $K_P$, $K_D$ and the change in overshoot and settling time"],
-              ["b", "b) What $K_D$ does physically (damping)"]],
+    answers: [
+      { k: "a", title: "Tune", ask: "Record your gains and the new overshoot and settling time.",
+        fields: [F.Kp, F.Kd, F.os, F.ts] },
+      { k: "b", title: "Discuss", ask: "How did overshoot and settling time change from Problem 1? In terms of damping, what does $K_D$ do physically for a boat?",
+        text: "Explain here..." }],
     tuner: true },
   { id: "q3", title: "Add I", nav: "Add I", sub: "K<sub>P</sub> + K<sub>I</sub> + K<sub>D</sub>",
     prompt: "Add $K_I$. With $K_I$ added, what happens to the steady-state offset? Why does integral action remove it?",
-    answers: [["a", "a) Your gains and the steady-state offset"],
-              ["b", "b) Why integral action removes the offset"]],
+    answers: [
+      { k: "a", title: "Tune", ask: "Record your gains and the steady-state offset under $F_{dist}$.",
+        fields: [F.Kp, F.Ki, F.Kd, F.off] },
+      { k: "b", title: "Discuss", ask: "Why does integral action remove the offset?",
+        text: "Explain your reasoning here..." }],
     tuner: true },
   { id: "q4", title: "Stability limit", nav: "Stability limit", sub: "Routh–Hurwitz on K<sub>I</sub>",
     prompt: "Using the characteristic polynomial $$m s^3 + (d + K_D) s^2 + K_P s + K_I$$ show that $K_I < (d + K_D) K_P / m$. " +
             "Raise $K_I$ past that value in the app. What do the poles do, and what does the step response look like?",
-    answers: [["a", "a) Derivation of the bound (or upload it below)"],
-              ["b", "b) Your $K_P$, $K_D$, the bound, and what the poles do past it"],
-              ["c", "c) The step response past the bound"]],
+    answers: [
+      { k: "a", title: "Derive", ask: "Show that $K_I < (d + K_D) K_P / m$. Type the key steps, or upload a photo of your work below.",
+        text: "Type your derivation here..." },
+      { k: "b", title: "Find the limit", ask: "Record the $K_P$ and $K_D$ you used and the $K_I$ bound they give. What do the poles do when $K_I$ passes it?",
+        fields: [F.Kp, F.Kd, ["bound", "K<sub>I</sub> bound [N/(m·s)]"]], text: "Describe what the poles do here..." },
+      { k: "c", title: "Observe", ask: "What does the step response look like past the bound?",
+        text: "Type your answer here..." }],
     tuner: true, upload: true },
   { id: "q5", title: "Thrust limit", nav: "Thrust limit", sub: "F<sub>max</sub> ≈ 3.6 kN",
     prompt: "Find a gain set that meets the specs but demands more than the thrust limit $F_{max}$. " +
             "What is the peak thrust? What changes when the limit is enforced?",
     hint: "Use the <b>thrust limit</b> checkbox under TEST INPUTS to compare the boat with and without the limit, and capture a figure for each.",
-    answers: [["a", "a) Your gains and the peak commanded thrust"],
-              ["b", "b) What changes when the limit is enforced"]],
+    answers: [
+      { k: "a", title: "Tune", ask: "Record a gain set that meets the specs but demands more than $F_{max}$, and its peak commanded thrust.",
+        fields: [F.Kp, F.Ki, F.Kd, ["peak", "peak thrust [N]"]] },
+      { k: "b", title: "Discuss", ask: "What changes when the limit is enforced?",
+        text: "Type your discussion here..." }],
     tuner: true },
   { id: "q6", title: "Windup", nav: "Windup", sub: "anti-windup on / off",
     prompt: "With the thrust limit on, use a large step $r$ and a large $K_I$. Describe the overshoot with and without anti-windup, " +
             "and explain why windup happens.",
     hint: "Use the <b>anti-windup</b> checkbox under TEST INPUTS, and capture a figure with it on and with it off.",
-    answers: [["a", "a) Your $r$ and gains, and the overshoot with and without anti-windup"],
-              ["b", "b) Why windup happens"]],
+    answers: [
+      { k: "a", title: "Test", ask: "Record your step size, gains, and the overshoot with and without anti-windup.",
+        fields: [["r", "step r [m]"], F.Kp, F.Ki, F.Kd, ["osOn", "OS, anti-windup on [%]"], ["osOff", "OS, anti-windup off [%]"]] },
+      { k: "b", title: "Discuss", ask: "Why does windup happen?",
+        text: "Explain your reasoning here..." }],
     tuner: true },
   { id: "q7", title: "Dominant-pole design", nav: "Dominant-pole design", sub: "ζ, ω<sub>n</sub>, p<sub>3</sub> → gains",
     prompt: "Choose a damping ratio $\\zeta$, natural frequency $\\omega_n$, and third-pole location $p_3$. Compute $K_P$, $K_I$, $K_D$ " +
             "from them by matching the characteristic polynomial $$m\\,(s^2 + 2\\zeta\\omega_n s + \\omega_n^2)(s + p_3) = m s^3 + (d + K_D) s^2 + K_P s + K_I$$ " +
             "Check them in the app.",
-    answers: [["a", "a) Why you chose these $\\zeta$, $\\omega_n$, $p_3$, and your calculation (or upload it below)"],
-              ["b", "b) Does the design meet the specs? What did you adjust?"]],
+    answers: [
+      { k: "a", title: "Choose and compute", ask: "Why did you choose these $\\zeta$, $\\omega_n$ and $p_3$? Type your calculation, or upload a photo of it below.",
+        text: "Explain your choice and calculation here..." },
+      { k: "b", title: "Check", ask: "Does the design meet the specs? What did you adjust?",
+        text: "Type your answer here..." }],
     extra: "q7", tuner: true, upload: true },
   { id: "q8", title: "Compare", nav: "Compare", sub: "P vs PD vs PID",
     prompt: "Put your best P, PD, and PID designs side by side in a table: overshoot, settling time, steady-state offset, peak thrust. " +
             "Which would you pick for the boat, and why?",
     hint: "Set each design in the tuner, then press LOAD FROM TUNER on its row. The offset column is x(t) at the end of the disturbance test.",
-    answers: [["a", "Which design would you pick for the boat, and why?"]],
+    answers: [
+      { k: "a", title: "Pick", ask: "Which design would you pick for the boat, and why?",
+        text: "Type your answer here..." }],
     extra: "q8", tuner: true },
   { id: "q9", title: "Reflect", nav: "Reflect", sub: "what the model leaves out",
     prompt: "Name one thing this model leaves out (for example sway, heading, or quadratic drag) and say how it could change your design.",
-    answers: [["a", "a) What the model leaves out"], ["b", "b) How it could change your design"]] },
+    answers: [
+      { k: "a", title: "Identify", ask: "Name one thing this model leaves out.",
+        text: "Type your answer here..." },
+      { k: "b", title: "Discuss", ask: "How could it change your design?",
+        text: "Type your discussion here..." }] },
 ];
 const COMPARE_ROWS = ["P", "PD", "PID"];
 const Q7_FIELDS = [["zeta", "ζ"], ["wn", "ω<sub>n</sub> [rad/s]"], ["p3", "p<sub>3</sub> [1/s]"],
                    ["Kp", "K<sub>P</sub> [N/m]"], ["Ki", "K<sub>I</sub> [N/(m·s)]"], ["Kd", "K<sub>D</sub> [N·s/m]"]];
 
 function mathify(s) {
-  const k = (tex, display) => katex.renderToString(tex, { displayMode: display, throwOnError: false });
+  const k = (tex, display) => katex.renderToString(tex, { displayMode: display, throwOnError: false, output: KATEX_OUTPUT });
   return s.replace(/\$\$([^$]+)\$\$/g, (_, t) => k(t, true)).replace(/\$([^$]+)\$/g, (_, t) => k(t, false));
 }
 function texToPlain(s) {
   return s.replace(/\$\$?/g, "")
     .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
-    // Greek letters become words with spaces around them, so "2\zeta\omega_n" reads "2 zeta omega_n"
-    .replace(/\\zeta/g, " zeta ").replace(/\\omega/g, " omega").replace(/\\le/g, "<=")
-    .replace(/\\[,;!]/g, " ").replace(/[{}]/g, "").replace(/\\/g, "")
-    .replace(/ {2,}/g, " ").replace(/\( /g, "(").replace(/ ([,.)_])/g, "$1");
+    .replace(/\\zeta/g, "zeta").replace(/\\omega/g, "omega").replace(/\\le/g, "<=")
+    .replace(/\\[,;!]/g, " ").replace(/[{}]/g, "").replace(/\\/g, "");
 }
+
+/** A row of number cards (label above input), 3 or 4 per row, like the GroupWork apps' form grids. */
+function fieldGrid(fields, prefix) {
+  const cols = fields.length % 3 === 0 ? "three" : "four";
+  return `<div class="form-grid ${cols}">${fields.map(([k, label]) =>
+    `<div class="field"><label>${label}</label><input type="number" step="any" data-save="${prefix}${k}"></div>`).join("")}</div>`;
+}
+/** Field label as PDF text: K<sub>P</sub> -> K_P. */
+const labelPlain = html => html.replace(/<sub>/g, "_").replace(/<[^>]+>/g, "");
 
 /** Builds the nav buttons and one section per problem. */
 function renderProblems() {
@@ -1048,17 +1062,19 @@ function renderProblems() {
     const n = i + 1;
     nav.insertAdjacentHTML("beforeend",
       `<p class="label">PROBLEM ${n}</p><button class="nav-btn" data-part="${q.id}">${q.nav}<small>${q.sub}</small></button>`);
-    const answers = q.answers.map(([k, label]) => `
-      <h4 class="part-title">${mathify(label)}</h4>
-      <div class="reflection-box"><textarea data-save="${q.id}${k}" aria-label="Problem ${n} ${k}"></textarea></div>`).join("");
+    const answers = q.answers.map(p => `
+      <h4 class="part-title">${p.k}) ${p.title}</h4>
+      <p class="instructions">${mathify(p.ask)}</p>
+      ${p.fields ? fieldGrid(p.fields, `${q.id}${p.k}_`) : ""}
+      ${p.text !== undefined ? `<div class="reflection-box"><textarea data-save="${q.id}${p.k}"
+        placeholder="${p.text}" aria-label="Problem ${n} part ${p.k}"></textarea></div>` : ""}`).join("");
     const extra = q.extra === "q7" ? `
-      <div class="req-box">
-        <div class="field-row">
-          ${Q7_FIELDS.map(([k, label]) => `<div><label>${label}</label><input type="number" step="any" data-save="q7${k}"></div>`).join("")}
-          <button class="run-btn small" id="q7check">CHECK IN APP</button>
-        </div>
-        <div class="match-banner" id="q7banner" hidden></div>
-      </div>` : "";
+      <h4 class="part-title">Check in app</h4>
+      <p class="instructions">Enter your pole choices and the gains you computed, then press CHECK IN APP.</p>
+      ${fieldGrid(Q7_FIELDS, "q7")}
+      <button class="run-btn" id="q7check">CHECK IN APP</button>
+      <div class="match-banner" id="q7banner" hidden></div>
+      <div style="height:18px"></div>` : "";
     const compare = q.extra === "q8" ? `<table class="cmp" id="cmpTable"></table>` : "";
     const capture = q.tuner ? `
       <div class="cap-row"><button class="run-btn small" data-capture="${q.id}">CAPTURE FIGURE</button>
@@ -1126,9 +1142,18 @@ function loadSaved() {
   captures = read(STORE.caps) || {};
   uploads = read(STORE.imgs) || {};
 }
+/** Two-step clear (no confirm() dialog: claude.ai pages can't show one). First click arms it for 5 s. */
+let clearArmed = null;
 function clearAll() {
-  if (!confirm("Clear all answers, captured figures and uploaded photos saved in this browser?")) return;
-  Object.values(STORE).forEach(k => localStorage.removeItem(k));
+  const btn = $("clearBtn");
+  if (!clearArmed) {
+    btn.textContent = "CLICK AGAIN TO CLEAR EVERYTHING";
+    $("pdfStatus").textContent = "This deletes all answers, captured figures and photos saved in this browser.";
+    clearArmed = setTimeout(() => { clearArmed = null; btn.textContent = "CLEAR ALL ANSWERS"; $("pdfStatus").textContent = ""; }, 5000);
+    return;
+  }
+  clearTimeout(clearArmed); clearArmed = null; btn.textContent = "CLEAR ALL ANSWERS";
+  Object.values(STORE).forEach(k => { try { localStorage.removeItem(k); } catch { /* storage blocked */ } });
   document.querySelectorAll("[data-save]").forEach(el => { el.value = ""; });
   captures = {}; uploads = {}; compareRows = {};
   renderCaptures(); renderUploads(); renderCompare();
@@ -1142,7 +1167,7 @@ function captionText(A) {
          `OS = ${fmt(A.metrics.overshoot, 3)} %, ts = ${fmt(A.metrics.settling, 3)} s, peak |F_cmd| = ${fmt(A.peakCmd, 4)} N, ` +
          `x(${state.Tend} s) under F_dist = ${fmt(A.xEndDist, 3)} m`;
 }
-const CAP_W = 800, CAP_H = 460;   // size of each plot inside the 2x2 capture
+const CAP_W = 800, CAP_H = 500;   // size of each plot inside the 2x2 capture
 async function captureFigure(qid) {
   const A = fresh();                        // caption and plots must describe the same gains
   const ids = ["plotStep", "plotThrust", "plotPoles", "plotDist"];
@@ -1341,9 +1366,12 @@ async function buildPdf() {
       w.para("Offset = x at the end of the disturbance test.", 8, "normal", 90);
       w.gap(3);
     }
-    for (const [k, label] of q.answers) {
-      w.para(texToPlain(label), 10.5, "bold");
-      w.para(field(`${q.id}${k}`) || "(no answer)", 10);
+    for (const p of q.answers) {
+      w.para(`${p.k}) ${p.title}`, 10.5, "bold");
+      w.para(texToPlain(p.ask), 9.5);
+      if (p.fields) w.para(p.fields.map(([k, label]) =>
+        `${labelPlain(label)}: ${field(`${q.id}${p.k}_${k}`) || "-"}`).join("    "), 10);
+      if (p.text !== undefined) w.para(field(`${q.id}${p.k}`) || "(no answer)", 10);
       w.gap(3);
     }
     for (const c of captures[q.id] || []) {
@@ -1381,12 +1409,33 @@ async function exportPdf() {
   try {
     const doc = await buildPdf();
     const id = (document.querySelector('[data-save="netid"]')?.value || "").trim().replace(/[^\w-]/g, "");
-    doc.save(`surge_pid_${id ? id + "_" : ""}${new Date().toISOString().slice(0, 10)}.pdf`);
-    $("pdfStatus").textContent = "PDF saved.";
+    const filename = `surge_pid_${id ? id + "_" : ""}${new Date().toISOString().slice(0, 10)}.pdf`;
+    const downloads = await downloadsApi();
+    if (downloads) {
+      // On claude.ai the page can't download directly: hand the file to the viewer's save prompt.
+      try {
+        await downloads.save({ filename, data: doc.output("blob") });
+        $("pdfStatus").textContent = "PDF saved.";
+      } catch (e) {
+        $("pdfStatus").textContent = e?.code === "declined" ? "Save cancelled. Press EXPORT PDF to try again."
+          : e?.code === "rate_limited" ? "A save prompt is already open. Finish it, then try again."
+          : e?.code === "host_unavailable" ? "This app can't save files. Open the page in a browser or on a computer to export."
+          : "Could not save the PDF here (" + (e?.code || "error") + ").";
+      }
+    } else {
+      doc.save(filename);
+      $("pdfStatus").textContent = "PDF saved.";
+    }
   } catch (err) {
     $("pdfStatus").textContent = "PDF export failed: " + err.message;
     console.error(err);
   } finally { btn.disabled = false; }
+}
+/** The claude.ai "downloads" capability when the page is published there; null when opened as a plain file. */
+let downloadsPromise = null;
+function downloadsApi() {
+  if (!window.claude?.use) return Promise.resolve(null);
+  return (downloadsPromise ||= window.claude.use("downloads").catch(() => null));
 }
 
 /* =========================================================================
@@ -1462,10 +1511,12 @@ async function selfTest() {
     document.querySelectorAll("#problemNav .nav-btn").length === 9);
   check("prompts with math rendered by KaTeX", QUESTIONS.filter(q => q.prompt.includes("$"))
     .every(q => $(`part-${q.id}`).querySelector(".prompt .katex")));
+  check("no separate tuner page; Problems 1-8 each have a tuner slot", !$("part-tuner") &&
+    QUESTIONS.every(q => !!$(`part-${q.id}`).querySelector(".tuner-slot") === !!q.tuner));
   showPart("q4");
   check("tuner moves into Problem 4", $("part-q4").contains($("tunerApp")) && !$("part-q4").hidden);
-  showPart("tuner");
-  check("tuner moves back to the tuner page", $("part-tuner").contains($("tunerApp")));
+  showPart("q1");
+  check("tuner moves back into Problem 1", $("part-q1").contains($("tunerApp")));
 
   // Toggle wiring: unchecking anti-windup in the UI changes the simulated boat
   state.Ki = 100; state.r = 30;
@@ -1558,6 +1609,7 @@ function start() {
   document.addEventListener("click", e => {
     const t = e.target.closest("button");
     if (!t) return;
+    if (t.dataset.goto) showPart(t.dataset.goto);
     if (t.dataset.capture) captureFigure(t.dataset.capture);
     if (t.dataset.loadRow) loadCompareRow(t.dataset.loadRow);
     if (t.dataset.rmCap || t.dataset.rmImg) {
@@ -1569,14 +1621,12 @@ function start() {
     }
   });
 
-  // Open the page named in the URL hash (#tuner, #q4, ...), else the intro.
-  const fromHash = location.hash.slice(1);
-  showPart(selftest ? "tuner" : (PARTS().includes(fromHash) ? fromHash : "intro"));
-  // Follow later hash changes too (typed URL, a #q4 link, browser back/forward).
-  window.addEventListener("hashchange", () => {
-    const part = location.hash.slice(1);
-    if (PARTS().includes(part)) showPart(part);
-  });
+  // Start the tuner in Problem 1; showPart() moves it to whichever problem is open.
+  $("part-q1").querySelector(".tuner-slot").append($("tunerApp"));
+
+  // Open the page named in the URL hash (#q4, ...), else the intro. Old #tuner links go to Problem 1.
+  const fromHash = location.hash.slice(1) === "tuner" ? "q1" : location.hash.slice(1);
+  showPart(selftest ? "q1" : (PARTS().includes(fromHash) ? fromHash : "intro"));
 
   // Plotly caches text widths globally, so plots drawn before the web font loads keep
   // too-narrow legends forever. Wait for JetBrains Mono (max 2 s) before the first draw.
@@ -1591,11 +1641,11 @@ function start() {
 }
 
 /** All page ids, in nav order. */
-const PARTS = () => ["intro", "tuner", ...QUESTIONS.map(q => q.id), "submit"];
+const PARTS = () => ["intro", ...QUESTIONS.map(q => q.id), "submit"];
 
 /**
- * Right-hand nav: show one section. Pages with a .tuner-slot get the one shared
- * tuner moved into them, so gains and plots carry over between problems.
+ * Right-hand nav: show one section. Problems that use the tuner have a .tuner-slot;
+ * the one shared tuner moves into it, so gains and plots carry over between problems.
  */
 function showPart(part) {
   for (const p of PARTS()) $(`part-${p}`).hidden = p !== part;

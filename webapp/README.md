@@ -3,7 +3,7 @@
 Interactive PI/PID tuning page for the boat's forward-position (surge) loop,
 styled to look like the course's GroupWork 11F PID app (dark theme, right-hand nav). All code is original.
 
-**Open `index.html` in any modern browser** (`index.html#tuner` jumps straight to the tuner). There is no build step. Plotly, KaTeX and
+**Open `index.html` in any modern browser** (`index.html#q1` … `#q9` open a problem directly). There is no build step. Plotly, KaTeX and
 jsPDF load from CDNs, so the page needs an internet connection.
 
 ## What it models
@@ -31,9 +31,10 @@ The page cannot read `.m` files.
 
 ## Problems (student worksheet)
 
-Nine problem pages, in the style of the GroupWork apps: P only, Add D, Add I, Stability limit, Thrust limit, Windup,
-Dominant-pole design, Compare, Reflect. Each page has the prompt, the live tuner (one shared instance, so gains carry
-over between problems), CAPTURE FIGURE, and answer boxes. Problems 1, 4 and 7 take photo uploads; Problem 7 checks hand-computed
+The nav is Intro, then nine problem pages, then Submission, as in the GroupWork apps: P only, Add D, Add I,
+Stability limit, Thrust limit, Windup, Dominant-pole design, Compare, Reflect. There is no separate app page: Problems 1–8
+each show the tuner (one shared instance, so gains carry over between problems) with CAPTURE FIGURE. Each page has
+the prompt and answer boxes. Problems 1, 4 and 7 take photo uploads; Problem 7 checks hand-computed
 gains against the polynomial match; Problem 8 builds a P / PD / PID table from the tuner. Answers, captures and photos are saved in the
 browser (localStorage). Links like `index.html#q4` open a problem directly. The tuner has thrust-limit and anti-windup checkboxes
 (both on by default, matching `boat_sim.m`).
@@ -70,3 +71,9 @@ Open `index.html?selftest`. Results appear at the bottom of the page. The checks
 - Anti-windup on/off matches MATLAB (Kp 700, Ki 100, Kd 1500, r 30 m: OS 15.39 % with, 64.24 % without).
 - Problem pages: tuner moves between pages, capture, Problem 7 check, Problem 8 table, save/restore round trip.
 - The full PDF builds.
+
+## Publishing (GitHub Pages)
+
+The repo is served with GitHub Pages, so the app is at `https://chris-guillen.github.io/USV-sim/webapp/`.
+Students fill it out there, press EXPORT PDF, and send the PDF to the graders themselves. Their answers are
+saved only in their own browser.
