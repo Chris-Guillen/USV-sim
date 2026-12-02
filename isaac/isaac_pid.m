@@ -49,12 +49,18 @@ spec.t_recover  = NaN;        % [s]   YOUR CALL: allowed time to get back within
                               %       5 cm after the disturbance. NaN = report only.
 r = spec.r;
 
-names = {'PI damped', 'PI stiff', 'PID (Design A)'};
+% P and PD use Chris's gains (chris_position_ss.m): Kp = 500, Kd for zeta = 0.7.
+% They have no integral action, so they should leave a steady offset of
+% F_dist/Kp under the disturbance; the PI and PID rows should remove it.
+Kp_c = 500;   Kd_c = 2*0.7*sqrt(Kp_c*m) - d;
+names = {'P', 'PD', 'PI damped', 'PI stiff', 'PID (Design A)'};
 % [Kp  Ki  Kd], one row per controller:
-gains = [   8   0.0065     0      % PI damped: the best-damped PI, small Kp
-          500   2          0      % PI stiff: Kp large enough for the disturbance spec
-          700  15       1600];    % PID Design A: rounded from the pole placement in section 1
-iA = 3;                           % row of Design A (from the pole placement below)
+gains = [Kp_c   0        0        % P (Chris)
+         Kp_c   0        Kd_c     % PD (Chris)
+            8   0.0065   0        % PI damped: the best-damped PI, small Kp
+          500   2        0        % PI stiff: Kp large enough for the disturbance spec
+          700  15     1600];      % PID Design A: rounded from the pole placement in section 1
+iA = find(strcmp(names, 'PID (Design A)'));   % row of Design A
 nC = size(gains, 1);
 
 % One time grid for every linear simulation: long, because the PI cases are slow.
@@ -120,7 +126,7 @@ fprintf('Ki stability limit (Routh) = %.0f; Ki = %g is %.1f %% of the limit\n\n'
 %   F_dist -> x : s / den                              (position error is minus this)
 %   loop gain   : C(s) G(s) = (Kd s^2 + Kp s + Ki) / (m s^3 + d s^2)
 Y = zeros(numel(t), nC);  U = Y;  XD = Y;
-R = zeros(nC, 11);   % one row per controller; column indices named after the loop (iOS, iTr, ...)
+R = zeros(nC, 12);   % one row per controller; column indices named after the loop (iOS, iTr, ...)
 L_all = cell(1, nC);
 for k = 1:nC
   Kp = gains(k,1);  Ki = gains(k,2);  Kd = gains(k,3);
@@ -128,7 +134,11 @@ for k = 1:nC
   Tr = tf([Kp Ki], den);
   Tu = tf(conv([Kp Ki], [m d 0]), den);
   Td = tf([1 0], den);
-  L  = tf([Kd Kp Ki], [m d 0 0]);   L_all{k} = L;
+  L  = tf([Kd Kp Ki], [m d 0 0]);
+  if Ki == 0   % P / PD: the factor s cancels exactly; remove it so step() has no spurious pole at 0
+    Tr = minreal(Tr);  Tu = minreal(Tu);  Td = minreal(Td);  L = minreal(L);
+  end
+  L_all{k} = L;
 
   y  = r*step(Tr, t);   u = r*step(Tu, t);   xd = F_dist*step(Td, t);
   Y(:,k) = y;  U(:,k) = u;  XD(:,k) = xd;
@@ -146,9 +156,9 @@ for k = 1:nC
   else, wc = w(idx); PM = mod(angle(Lw(idx))*180/pi + 360, 360) - 180; end
 
   R(k,:) = [mt.overshoot_pct, mt.rise_time, mt.settling_time, ts5, PM, ...
-               max(abs(u)), d_peak, rec5, rec2, wc, t(i_pk)];
+               max(abs(u)), d_peak, rec5, rec2, wc, t(i_pk), xd(end)];
 end
-iOS = 1; iTr = 2; iTs2 = 3; iTs5 = 4; iPM = 5; iF = 6; iDp = 7; iR5 = 8; iR2 = 9; iWc = 10; iTp = 11;
+iOS = 1; iTr = 2; iTs2 = 3; iTs5 = 4; iPM = 5; iF = 6; iDp = 7; iR5 = 8; iR2 = 9; iWc = 10; iTp = 11; iOff = 12;
 
 % 3a. Design A in detail
 Kp = gains(iA,1);  Ki = gains(iA,2);  Kd = gains(iA,3);
@@ -198,6 +208,19 @@ for k = 1:nC
         R(k,iF) < spec.F_max,   R(k,iDp) < spec.dist_max];
   fprintf('%-15s meets %d of 5.  Fails: %s\n', names{k}, sum(ok), strjoin(labels(~ok), ', '));
 end
+
+% 3c. Steady-state offset under the constant disturbance (final value theorem):
+%   x_ss = lim s->0  s * X(s),   X(s) = s/den(s) * F_dist/s,   den = m s^3 + (d+Kd) s^2 + Kp s + Ki
+%   Ki > 0 (PI, PID): x_ss = F_dist * 0/Ki = 0
+%   Ki = 0 (P, PD):   den = s (m s^2 + (d+Kd) s + Kp), so x_ss = F_dist/Kp
+fprintf('\n--- 3c. Steady-state offset under F_dist = %g N (x at t = %g s) ---\n', F_dist, t(end));
+fprintf('%-15s %12s %14s\n', 'controller', 'offset [m]', 'theory [m]');
+for k = 1:nC
+  if gains(k,2) == 0, x_th = F_dist/gains(k,1); else, x_th = 0; end
+  fprintf('%-15s %12.4f %14.4f\n', names{k}, R(k,iOff), x_th);
+end
+disp('P/PD keep an offset of F_dist/Kp; integral action (PI/PID) drives it to zero.');
+disp('(A slow PI may still be on its way to zero at the end of the window.)');
 
 %% 4. Nonlinear check: thrust limit and integrator windup (no disturbance)
 % Same simulation as boat_sim.m: RK4, thrust clipped to +/- F_max, and
