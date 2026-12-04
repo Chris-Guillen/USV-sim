@@ -113,7 +113,7 @@ k_psi =  Tn*char_des(3)/Kn;
 k_y   =  Tn*char_des(4)/(Kn*U);
 Kfb   = [k_y, k_psi, k_r];
 Kfb_place = place(A, B, poles_des);        % should be the same numbers
-fprintf('gains by hand: k_y = %.4f rad/m, k_psi = %.3f, k_r = %.3f s\n', Kfb);
+fprintf('gains by hand: k_y = %.4f rad/m, k_theta = %.3f, k_thetadot = %.3f s\n', Kfb);
 fprintf('gains place(): %s\n', mat2str(Kfb_place, 4));
 fprintf('  (k_y in deg of rudder per metre: %.2f deg/m)\n\n', rad2deg(k_y));
 
@@ -146,11 +146,11 @@ title('Cross-track error'); legend('no control (right kick)', 'control, right ki
 ylim([-10 10]);
 subplot(1,3,2);
 plot(t, rad2deg(xoR(:,2)), 'k--', t, rad2deg(xcR(:,2)), 'b', t, rad2deg(xcL(:,2)), 'r', 'LineWidth', 1.4); grid on;
-xlabel('Time [s]'); ylabel('Heading \psi [deg]'); title('Heading error');
+xlabel('Time [s]'); ylabel('Heading \theta [deg]'); title('Heading error');
 subplot(1,3,3);
 plot(t, rad2deg(dR), 'b', t, rad2deg(dL), 'r', 'LineWidth', 1.4); hold on;
 plot(t([1 end]),  rad2deg(p.delta_max)*[1 1], 'k:', t([1 end]), -rad2deg(p.delta_max)*[1 1], 'k:');
-grid on; xlabel('Time [s]'); ylabel('Rudder \delta [deg]'); title('Rudder command (limit dotted)');
+grid on; xlabel('Time [s]'); ylabel('Rudder \psi [deg]'); title('Rudder command (limit dotted)');
 print(fullfile(figdir, '06_lateral_heading_kick.png'), '-dpng', '-r150');
 
 i = find(abs(xcR(:,1)) > 0.05*max(abs(xcR(:,1))), 1, 'last');
@@ -229,11 +229,11 @@ figure('Name', 'Linear check', 'Position', [100 100 900 380]);
 subplot(1,2,1);
 plot(t, xcR(:,1), 'b', t_nl, x_nl(:,1), 'c--', 'LineWidth', 1.4); grid on;
 xlabel('Time [s]'); ylabel('Cross-track y [m]'); title('5 deg kick: linear vs nonlinear');
-legend('linear model', 'sin(\psi) + rudder limit', 'Location', 'northeast');
+legend('linear model', 'sin(\theta) + rudder limit', 'Location', 'northeast');
 subplot(1,2,2);
 plot(t, xlin_big(:,1), 'b', t, x_nl_big(:,1), 'c--', 'LineWidth', 1.4); grid on;
 xlabel('Time [s]'); ylabel('Cross-track y [m]'); title(sprintf('%d deg kick: linear model drifts', kick_big));
-legend('linear model', 'sin(\psi) + rudder limit', 'Location', 'northeast');
+legend('linear model', 'sin(\theta) + rudder limit', 'Location', 'northeast');
 print(fullfile(figdir, '08_lateral_linear_check.png'), '-dpng', '-r150');
 
 %% 8. Actuator limits: rudder saturation AND rudder rate limit
@@ -306,10 +306,10 @@ end
 
 for j = 1:size(scen, 1)
   fprintf('Actuator limits, %s:\n', scen{j,2});
-  fprintf('  %-28s %10s %12s %12s %14s\n', '', 'peak|y| m', 'peak|psi| deg', 'peak|delta| deg', 'within 0.5 m by');
+  fprintf('  %-28s %10s %15s %15s %14s\n', '', 'peak|y| m', 'peak|theta| deg', 'peak|psi| deg', 'within 0.5 m by');
   for c = 1:numel(cases)
     r_ = res(j,c);
-    fprintf('  %-28s %10.2f %12.1f %12.1f %12.1f s\n', labels{c}, r_.peak_y, r_.peak_psi, r_.peak_d, r_.t_back);
+    fprintf('  %-28s %10.2f %15.1f %15.1f %12.1f s\n', labels{c}, r_.peak_y, r_.peak_psi, r_.peak_d, r_.t_back);
   end
 end
 fprintf('\n');
@@ -331,8 +331,8 @@ for c = 1:numel(cases)
 end
 subplot(1,3,1); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Cross-track y [m]');
 title(scen{1,2}); legend(labels, 'Location', 'northeast');
-subplot(1,3,2); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Heading \psi [deg]'); title('Heading error');
-subplot(1,3,3); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Rudder \delta [deg]');
+subplot(1,3,2); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Heading \theta [deg]'); title('Heading error');
+subplot(1,3,3); grid on; xlim([0 30]); xlabel('Time [s]'); ylabel('Rudder \psi [deg]');
 plot([0 30],  rad2deg(p.delta_max)*[1 1], 'k:', [0 30], -rad2deg(p.delta_max)*[1 1], 'k:');
 title(sprintf('Rudder (limit \\pm%.0f deg, %.0f deg/s)', rad2deg(p.delta_max), rad2deg(p.delta_rate)));
 print(fullfile(figdir, '09_lateral_actuator_limits.png'), '-dpng', '-r150');

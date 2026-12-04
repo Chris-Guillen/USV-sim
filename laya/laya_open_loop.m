@@ -44,7 +44,7 @@ G_psi = p.K_yaw/(s*(p.T_yaw*s + 1));
 
 disp('X/F ='); G_x
 disp('V/F ='); G_v
-disp('Psi/delta ='); G_psi
+disp('Theta/psi ='); G_psi
 
 %% 3. Poles and zeros
 % TODO: pole(), zero() and pzmap() for each. Explain the pole at s = 0
@@ -60,7 +60,7 @@ fprintf('Time constants: surge m/d = %.1f s, yaw T = %.1f s\n', p.m/p.d, p.T_yaw
 
 figure;
 pzmap(G_x, G_psi);
-legend('Surge X/F', 'Yaw \Psi/\delta', 'Location', 'northwest');
+legend('Surge X/F', 'Yaw \Theta/\Psi', 'Location', 'northwest');
 title('Pole-zero map of the open-loop plants');
 save_fig(gcf, figdir, '01_pole_zero_map');
 
@@ -105,7 +105,7 @@ save_fig(gcf, figdir, '02_velocity_step');
 % At the corner: phase = -135 deg.
 w = logspace(-3, 2, 500);                       % 0.001 to 100 rad/s
 plants  = {G_x, G_psi};
-names   = {'Surge X/F', 'Yaw \Psi/\delta'};
+names   = {'Surge X/F', 'Yaw \Theta/\Psi'};
 units   = {'[dB re 1 m/N]', '[dB re 1 rad/rad]'};
 corners = [p.d/p.m, 1/p.T_yaw];                 % corner frequencies [rad/s]
 files   = {'03_bode_surge', '04_bode_yaw'};

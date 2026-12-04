@@ -76,8 +76,8 @@ S.surge = {
 G = lateral_default_gains(p);
 S.lat = {
   'ky',    'k_y [deg rudder / m]',   0,   6,    G.ky_deg, '%.2f'
-  'kpsi',  'k_psi [-]',              0,   4,    G.kpsi,   '%.2f'
-  'kr',    'k_r [s]',                0,   4,    G.kr,     '%.2f'
+  'kpsi',  'k_theta [-]',            0,   4,    G.kpsi,   '%.2f'
+  'kr',    'k_thetadot [s]',         0,   4,    G.kr,     '%.2f'
   'psi0',  'Heading kick at t=0 [deg]', -30, 30, 5,      '%.0f'
   'vc',    'Side current [m/s]',    -1,   1,    0.2,      '%.2f'
   'Md',    'Gust yaw moment [N m]', -1000, 1000, 0,      '%.0f'
@@ -419,7 +419,7 @@ plot(ax.F, [0 sim.t(end)], -[v.dmax v.dmax], 'r--');
 title(ax.F, sprintf('Rudder angle (red dashed = +/-%.0f deg limit, servo capped at %.0f deg/s)', ...
       v.dmax, v.drate));
 legend(ax.F, {'linear theory', 'command (after limit)', 'actual rudder'}, 'Location', 'northeast');
-xlabel(ax.F, 'Time [s]'); ylabel(ax.F, '\delta [deg]'); grid(ax.F, 'on');
+xlabel(ax.F, 'Time [s]'); ylabel(ax.F, '\psi [deg]'); grid(ax.F, 'on');
 % Zoom to the rudder motion; the limit lines show once the rudder gets near them.
 peak = max(abs(rad2deg([sim.delta; lin.delta])));
 ylim(ax.F, min(1.15*v.dmax, max(1.4*peak, 2))*[-1 1]);
@@ -457,7 +457,7 @@ end
 set(a, 'YDir', 'reverse');
 axis(a, [xmin xmax -ymax ymax]); axis(a, 'equal');
 xlim(a, [xmin xmax]);
-title(a, sprintf('Top view   t = %4.1f s   y = %+5.2f m   \\psi = %+5.1f deg', ...
+title(a, sprintf('Top view   t = %4.1f s   y = %+5.2f m   \\theta = %+5.1f deg', ...
       sim.t(k), sim.y(k), rad2deg(sim.psi(k))));
 xlabel(a, sprintf('along track [m]  (U = %.1f m/s, dashed = track)', sim.U));
 ylabel(a, 'y [m]');

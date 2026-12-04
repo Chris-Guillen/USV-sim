@@ -67,7 +67,7 @@ fprintf('U = %.1f m/s, m = %.0f kg, d = %.0f, d_v = %.0f N*s/m (assumed), Iz = %
 %    when it turns the bow RIGHT, so Y_delta = -N_delta/(L/2).
 N_delta = Kn*Iz/Tn;            % [N*m/rad] rudder yaw moment per radian
 Y_delta = -N_delta/(p.L/2);    % [N/rad]   rudder side force per radian
-fprintf('Rudder: N_delta = %.0f N*m/rad, Y_delta = %.0f N/rad\n\n', N_delta, Y_delta);
+fprintf('Rudder: N_psi = %.0f N*m/rad, Y_psi = %.0f N/rad\n\n', N_delta, Y_delta);
 
 %% 3. State-space form   xs' = A xs + B u_c + E w
 %   xs  = [x; y; psi; u; v; r]
@@ -117,7 +117,7 @@ wn = 0.5;  zeta = 0.8;  p3 = -1.2;
 cp = real(poly([-zeta*wn + 1i*wn*sqrt(1-zeta^2), -zeta*wn - 1i*wn*sqrt(1-zeta^2), p3]));
 k_r = (Tn*cp(2) - 1)/Kn;  k_psi = Tn*cp(3)/Kn;  k_y = Tn*cp(4)/(Kn*U);
 fprintf('Surge PD: Kp = %g N/m, Kd = %.0f N*s/m\n', Kp, Kd);
-fprintf('Rudder:   k_y = %.4f, k_psi = %.3f, k_r = %.3f, k_v = 0\n', k_y, k_psi, k_r);
+fprintf('Rudder:   k_y = %.4f, k_theta = %.3f, k_thetadot = %.3f, k_v = 0\n', k_y, k_psi, k_r);
 
 %   u_c = -Kfb*xs + Kref*x_ref
 Kfb  = [Kp 0   0     Kd 0 0;
@@ -168,7 +168,7 @@ xlabel('Time [s]'); ylabel('Cross-track y [m]'); title('Side gust: cross-track')
 legend('lateral model (no sway)', '3-DOF (with sway)', 'Location', 'southeast');
 subplot(1,3,2);
 plot(t, rad2deg(Ylat(:,2)), 'b--', t, rad2deg(Y3(:,3)), 'r', 'LineWidth', 1.4); grid on;
-xlabel('Time [s]'); ylabel('Heading \psi [deg]'); title('Heading');
+xlabel('Time [s]'); ylabel('Heading \theta [deg]'); title('Heading');
 subplot(1,3,3);
 plot(t, Y3(:,5), 'r', 'LineWidth', 1.4); grid on;
 xlabel('Time [s]'); ylabel('Sway v [m/s]'); title('Sideways slide (3-DOF only)');

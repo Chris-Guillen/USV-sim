@@ -19,6 +19,12 @@ p.d      = p.F_max/p.v_max;      % linear drag coefficient [N*s/m]  (~175)
 p.F_dist = 200;                  % baseline disturbance step (wind + current) [N]
 
 %% Estimated: heading (yaw) model, first-order Nomoto   T*r' + r = K*delta
+% NOTATION: the report and all figure text use
+%   heading angle  theta      (was psi)      yaw rate  theta_dot  (was r)
+%   rudder angle   psi        (was delta)
+% Code names are unchanged: delta_max / delta_rate below are rudder limits
+% (psi in the report), and scripts still use psi / r / delta as variables.
+% So in code "psi" means heading, but on figures \psi means the rudder.
 p.Iz        = p.m*(p.L^2 + p.B^2)/12;  % yaw inertia, uniform box [kg*m^2]
 p.K_yaw     = 1.5;                      % Nomoto gain [1/s]
 p.T_yaw     = 1.5;                      % Nomoto time constant [s]
