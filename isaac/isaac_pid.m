@@ -305,22 +305,44 @@ legend([h5 h6], 'Closed-loop poles', 'Zero of r \rightarrow x', 'Location', 'nor
 print(fullfile(figdir, 'A5_poles.png'), '-dpng', '-r150');
 
 % --- B: comparison ---
+% Fixed color per controller, so each one has the same color in every B figure.
+cols = lines(nC);
+iP = find(strcmp(names, 'P'));  iPD = find(strcmp(names, 'PD'));
+
+% B1 leaves out P (Chris covers it) and draws PD as a dashed reference.
 figure('Name', 'Step comparison');
 try, set(gcf, 'Theme', 'light'); catch, end
-plot(t, Y, 'LineWidth', 1.5); hold on; xlim([0 150]);
+hB1 = [];  lgB1 = {};
+for k = setdiff(1:nC, iP)
+  if k == iPD, ls = '--'; lg = 'PD (reference)'; else, ls = '-'; lg = names{k}; end
+  hB1(end+1) = plot(t, Y(:,k), ls, 'Color', cols(k,:), 'LineWidth', 1.5); hold on; %#ok<SAGROW>
+  lgB1{end+1} = lg; %#ok<SAGROW>
+end
+xlim([0 150]);
 ref_line(r);
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
 title(sprintf('%g m position command, linear model', r));
-legend(names, 'Location', 'southeast');
+legend(hB1, lgB1, 'Location', 'southeast');
 print(fullfile(figdir, 'B1_step_compare.png'), '-dpng', '-r150');
 
 figure('Name', 'Disturbance comparison', 'Position', [100 100 900 380]);
 try, set(gcf, 'Theme', 'light'); catch, end
 subplot(1,2,1);
-plot(t, XD, 'LineWidth', 1.5); xlim([0 t(end)]);
+hB2 = zeros(1, nC);
+for k = 1:nC
+  hB2(k) = plot(t, XD(:,k), 'Color', cols(k,:), 'LineWidth', 1.5); hold on;
+end
+xlim([0 t(end)]);
+% PI damped peaks far above the rest (about 26 m), so clip the y-axis to
+% keep the other curves readable and say so in the title.
+iPId = find(strcmp(names, 'PI damped'));
+others = setdiff(1:nC, iPId);
+y_top = 1.15*max(max(XD(:,others)));  y_bot = min(0, 1.15*min(min(XD(:,others))));
+ylim([y_bot y_top]);
 xlabel('Time [s]'); ylabel('Position deviation x [m]'); grid on;
-title(sprintf('%g N disturbance, all controllers', F_dist));
-legend(names, 'Location', 'east');
+title({sprintf('%g N disturbance, all controllers', F_dist), ...
+       sprintf('(PI damped off scale: peak %.1f m)', R(iPId,iDp))});
+legend(hB2, names, 'Location', 'northeast');
 subplot(1,2,2);
 plot(t, XD(:,iA), 'LineWidth', 1.5); hold on; xlim([0 150]);
 ref_line(spec.dist_max); ref_line(0.05);

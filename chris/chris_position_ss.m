@@ -110,10 +110,7 @@ fprintf('P:  Kp = %g N/m  ->  PM = %.1f deg at %.3f rad/s\n', Kp, PM_P, wc_P);
 % Closed loop: zeta = d / (2*sqrt(Kp*m)). It is small, so expect big overshoot.
 zeta_P = d/(2*sqrt(Kp*m));
 fprintf('    predicted zeta = %.3f\n', zeta_P);
-
-figure('Name', 'Loop gain, P');
-margin(L_P); grid on;
-print(fullfile(figdir, '02_loopgain_P_margins.png'), '-dpng', '-r150');
+% (The P loop gain is plotted together with PD at the end of section 5.)
 
 %% 5. PD control: add derivative action to buy damping
 % Controller: F = Kp*e + Kd*e'. C(s) = Kp + Kd*s.
@@ -136,9 +133,44 @@ L_PD = C_PD*G;
 [GM_PD, PM_PD, ~, wc_PD] = margin(L_PD);
 fprintf('    PM = %.1f deg at %.3f rad/s\n\n', PM_PD, wc_PD);
 
-figure('Name', 'Loop gain, PD');
-margin(L_PD); grid on;
-print(fullfile(figdir, '03_loopgain_PD_margins.png'), '-dpng', '-r150');
+% One Bode plot with both loop gains. Same Kp, so the only difference is the
+% PD zero at s = -Kp/Kd: it barely moves the magnitude but lifts the phase
+% near crossover, which is where the phase margin is read.
+[magP,  phP]  = bode(L_P,  w);
+[magPD, phPD] = bode(L_PD, w);
+magP  = 20*log10(squeeze(magP));   phP  = squeeze(phP);
+magPD = 20*log10(squeeze(magPD));  phPD = squeeze(phPD);
+% Pin both phase curves to -90 deg at low frequency (bode may add +/-360).
+phP  = phP  - 360*round((phP(1)  + 90)/360);
+phPD = phPD - 360*round((phPD(1) + 90)/360);
+cP = [0 0.447 0.741];  cPD = [0.850 0.325 0.098];
+
+figure('Name', 'Loop gain, P vs PD', 'Position', [100 100 760 600]);
+subplot(2,1,1);
+hP  = semilogx(w, magP,  'Color', cP,  'LineWidth', 1.5); hold on; grid on;
+hPD = semilogx(w, magPD, 'Color', cPD, 'LineWidth', 1.5);
+plot(w([1 end]), [0 0], 'k:');
+plot(wc_P,  0, 'o', 'Color', cP,  'MarkerFaceColor', cP);
+plot(wc_PD, 0, 'o', 'Color', cPD, 'MarkerFaceColor', cPD);
+ylabel('Magnitude [dB]');
+title(sprintf('Loop gain L = C G, Kp = %g (PD: Kd = %.0f)', Kp, Kd));
+legend([hP hPD], sprintf('P   (\\omega_c = %.3f rad/s)', wc_P), ...
+       sprintf('PD  (\\omega_c = %.3f rad/s)', wc_PD), 'Location', 'southwest');
+
+subplot(2,1,2);
+semilogx(w, phP,  'Color', cP,  'LineWidth', 1.5); hold on; grid on;
+semilogx(w, phPD, 'Color', cPD, 'LineWidth', 1.5);
+plot(w([1 end]), [-180 -180], 'k:');
+% Phase margin = gap from -180 deg up to the phase at gain crossover.
+plot([wc_P  wc_P],  [-180 -180 + PM_P],  'Color', cP,  'LineWidth', 3);
+plot([wc_PD wc_PD], [-180 -180 + PM_PD], 'Color', cPD, 'LineWidth', 3);
+text(wc_P*0.9,   -150, sprintf('PM_P = %.1f^\\circ', PM_P), ...
+     'Color', cP, 'FontWeight', 'bold', 'HorizontalAlignment', 'right');
+text(wc_PD*1.15, -180 + PM_PD/2,    sprintf('PM_{PD} = %.1f^\\circ', PM_PD), ...
+     'Color', cPD, 'FontWeight', 'bold');
+ylim([-200 -60]);
+ylabel('Phase [deg]'); xlabel('Frequency \omega [rad/s]');
+print(fullfile(figdir, '02_loopgain_P_vs_PD_margins.png'), '-dpng', '-r150');
 
 %% 5b. Closed loop in state space: A_cl = A - B*K
 % WHY: the same P and PD designs, written as state feedback, so the poles
