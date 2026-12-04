@@ -71,7 +71,7 @@ if Ki >= Ki_max, error('Ki is above the Routh stability limit; increase Ti.'); e
 %   K2(s) : internal feedback controller acting on measurement
 K_PD      = tf(Kp, 1);
 K2_PD     = Kp + Kd*s/(Tn*s + 1);
-K_PID     = tf(Kp + Ki/s, 1);
+K_PID     = Kp + Ki/s;
 K2_PID    = Kp + Ki/s + Kd*s/(Tn*s + 1);
 
 %% 3. Block-diagram algebra (Laplace-domain transfer functions)
