@@ -71,7 +71,7 @@ if Ki >= Ki_max, error('Ki is above the Routh stability limit; increase Ti.'); e
 %   K2(s) : internal feedback controller acting on measurement
 K_PD      = tf(Kp, 1);
 K2_PD     = Kp + Kd*s/(Tn*s + 1);
-K_PID     = tf(Kp + Ki/s, 1);
+K_PID     = Kp + Ki/s;
 K2_PID    = Kp + Ki/s + Kd*s/(Tn*s + 1);
 
 %% 3. Block-diagram algebra (Laplace-domain transfer functions)
@@ -124,18 +124,18 @@ m_cl  = step_metrics(t, y_cl, r_val);
 
 figure('Name', 'Open vs closed loop', 'Position', [100 100 950 650]);
 subplot(2,2,1); plot(t, y_ol, 'LineWidth', 1.5); grid on;
-xlabel('Time [s]'); ylabel('Output y [deg]');
-title(sprintf('Open loop: %g deg control step, output ramps', u_ol));
+xlabel('Time [s]'); ylabel('Heading \theta [deg]');
+title(sprintf('Open loop: %g deg rudder step, heading ramps', u_ol));
 subplot(2,2,2); plot(t, y_cl, 'LineWidth', 1.5); hold on; ref_line(r_val); grid on;
-xlabel('Time [s]'); ylabel('Output y [deg]');
+xlabel('Time [s]'); ylabel('Heading \theta [deg]');
 title(sprintf('Closed loop PD: %g deg reference step (OS %.1f%%, Ts %.1f s)', r_val, m_cl.overshoot_pct, m_cl.settling_time));
 subplot(2,2,3); plot(t, rate_ol, 'LineWidth', 1.5); hold on; ref_line(K*u_ol); grid on;
 xlabel('Time [s]'); ylabel('Yaw rate [deg/s]');
-title(sprintf('Open loop yaw rate: settles at K*u = %.1f deg/s', K*u_ol));
+title(sprintf('Open loop yaw rate: settles at K\\psi =%.1f deg/s', K*u_ol));
 subplot(2,2,4); plot(t, u_cl, 'LineWidth', 1.5); hold on;
 ref_line(dmax); ref_line(-dmax); grid on;
-xlabel('Time [s]'); ylabel('Control input u [deg]');
-title(sprintf('Closed loop control input (peak %.1f deg, limit \\pm%.0f deg)', max(abs(u_cl)), dmax));
+xlabel('Time [s]'); ylabel('Rudder \psi [deg]');
+title(sprintf('Closed loop rudder command (peak %.1f deg, limit \\pm%.0f deg)', max(abs(u_cl)), dmax));
 print(fullfile(figdir, '06_open_vs_closed.png'), '-dpng', '-r150');
 
 %% 5. Disturbance rejection: constant wind/current torque
@@ -149,14 +149,49 @@ fprintf('Disturbance offset: PD = %.2f deg (theory %.2f), PID -> %.3f deg at t =
 
 figure('Name', 'Disturbance rejection', 'Position', [100 100 950 380]);
 subplot(1,2,1); plot(t_d, y_dist_ol, 'LineWidth', 1.5); grid on;
-xlabel('Time [s]'); ylabel('Output error [deg]');
+xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
 title(sprintf('Open loop: %g deg disturbance, unbounded drift', d_val));
 subplot(1,2,2); plot(t_d, y_dist_PD, t_d, y_dist_PID, 'LineWidth', 1.5); hold on;
 ref_line(d_val/Kp); grid on;
 legend('PD', 'PID', 'd/K_p', 'Location', 'northeast');
-xlabel('Time [s]'); ylabel('Output error [deg]');
+xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
 title(sprintf('Closed loop: PD offset d/K_p = %.1f deg, PID removes it', d_val/Kp));
 print(fullfile(figdir, '07_disturbance_open_vs_closed.png'), '-dpng', '-r150');
+
+%% 5b. PD vs PI vs PID on heading (same Kp, Ki, Kd; ideal sensor F = 1)
+% PI is the PID without its D-term, acting on the error: u = (Kp + Ki/s)(r - y).
+% Routh on T s^3 + s^2 + K*Kp s + K*Ki: stable only for Ki < Kp/T.
+K_PI = Kp + Ki/s;
+fprintf('PI : Kp = %.3f, Ki = %.3f  (Routh limit on Ki without D: %.3f)\n', Kp, Ki, Kp/T);
+if Ki >= Kp/T, error('PI is unstable with these gains: need Ki < Kp/T.'); end
+ctrl = {'PD', K_PD, K2_PD;  'PI', K_PI, K_PI;  'PID', K_PID, K2_PID};   % name | K(s) | K2(s)
+nc = size(ctrl, 1);
+t_c = linspace(0, 80, 8001)';
+y_ref = zeros(numel(t_c), nc);  y_dst = y_ref;  lab_r = cell(1, nc);  lab_d = lab_r;
+fprintf('%-5s %8s %8s %8s %12s %14s\n', 'ctrl', 'OS[%]', 'Ts[s]', 'PM[deg]', 'dist pk[deg]', 'offset[deg]');
+for i = 1:nc
+  Kf = ctrl{i,2};  Kb = ctrl{i,3};
+  y_ref(:, i) = r_val * step(minreal(Kf * feedback(G, Kb)), t_c);     % theta/r
+  y_dst(:, i) = d_val * step(minreal(feedback(G, Kb)), t_c);          % theta/d
+  mi = step_metrics(t_c, y_ref(:, i), r_val);
+  [~, PMi] = margin(Kb * G);
+  fprintf('%-5s %8.1f %8.1f %8.1f %12.2f %14.3f\n', ctrl{i,1}, mi.overshoot_pct, mi.settling_time, ...
+          PMi, max(abs(y_dst(:, i))), y_dst(end, i));
+  lab_r{i} = sprintf('%s (OS %.1f%%, Ts %.1f s)', ctrl{i,1}, mi.overshoot_pct, mi.settling_time);
+  lab_d{i} = sprintf('%s (offset %.2f deg)', ctrl{i,1}, y_dst(end, i));
+end
+fprintf('\n');
+
+figure('Name', 'PD vs PI vs PID', 'Position', [100 100 950 400]);
+subplot(1,2,1); plot(t_c, y_ref, 'LineWidth', 1.5); hold on; ref_line(r_val); grid on;
+legend(lab_r{:}, 'Location', 'southeast'); xlim([0 40]);
+xlabel('Time [s]'); ylabel('Heading \theta [deg]');
+title(sprintf('%g deg heading step', r_val));
+subplot(1,2,2); plot(t_c, y_dst, 'LineWidth', 1.5); hold on; ref_line(d_val/Kp); grid on;
+legend(lab_d{:}, 'Location', 'northeast');
+xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
+title(sprintf('%g deg disturbance (dashed: d/K_p)', d_val));
+print(fullfile(figdir, '10_pd_pi_pid_compare.png'), '-dpng', '-r150');
 
 %% 6. Sensor filter effect on response speed (step response)
 nt = numel(tau_list);
@@ -184,11 +219,11 @@ figure('Name', 'Sensor filter: step response speed', 'Position', [100 100 950 42
 subplot(1,2,1); hold on;
 for i = 1:nt, plot(t, y_all(:, i), 'Color', cols(i,:), 'LineWidth', 1.5); end
 ref_line(r_val); grid on; legend(lab{:}, 'Location', 'southeast');
-xlabel('Time [s]'); ylabel('Output y [deg]'); title('Step response (filtered vs unfiltered)');
+xlabel('Time [s]'); ylabel('Heading \theta [deg]'); title('Step response (filtered vs unfiltered)');
 subplot(1,2,2); hold on;
 for i = 1:nt, plot(t, u_all(:, i), 'Color', cols(i,:), 'LineWidth', 1.5); end
 ref_line(dmax); ref_line(-dmax); grid on;
-xlabel('Time [s]'); ylabel('Control input u [deg]'); title(sprintf('Control demand (limit \\pm%.0f deg)', dmax));
+xlabel('Time [s]'); ylabel('Rudder \psi [deg]'); title(sprintf('Rudder demand (limit \\pm%.0f deg)', dmax));
 print(fullfile(figdir, '08_filter_step_response.png'), '-dpng', '-r150');
 
 fprintf('PD + sensor filter response speed (%g deg step):\n', r_val);
@@ -230,12 +265,12 @@ subplot(3,1,1); plot(tn, n_t, 'Color', [0.5 0.5 0.5]); grid on;
 ylabel('Sensor noise n [deg]'); title(sprintf('Sensor noise input (\\sigma = %g deg, %g Hz)', sigma_n, 1/Ts_n));
 subplot(3,1,2); hold on;
 for i = 1:numel(tau_cmp), plot(tn, u_noise(:, i), 'Color', colsn(i,:), 'LineWidth', 1); end
-grid on; legend(labn{:}, 'Location', 'northeast'); ylabel('Control u [deg]');
-title('Control chatter caused by sensor noise');
+grid on; legend(labn{:}, 'Location', 'northeast'); ylabel('Rudder \psi [deg]');
+title('Rudder chatter caused by sensor noise');
 subplot(3,1,3); hold on;
 for i = 1:numel(tau_cmp), plot(tn, y_noise(:, i), 'Color', colsn(i,:), 'LineWidth', 1.2); end
-grid on; xlabel('Time [s]'); ylabel('Output error y [deg]');
-title('Output wander caused by sensor noise');
+grid on; xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
+title('Heading wander caused by sensor noise');
 print(fullfile(figdir, '09_noise_time_domain.png'), '-dpng', '-r150');
 
 fprintf('\nDone. Figures saved to %s\n', figdir);

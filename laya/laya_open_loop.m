@@ -108,8 +108,10 @@ plants  = {G_x, G_psi};
 names   = {'Surge X/F', 'Yaw \Theta/\Psi'};
 units   = {'[dB re 1 m/N]', '[dB re 1 rad/rad]'};
 corners = [p.d/p.m, 1/p.T_yaw];                 % corner frequencies [rad/s]
-files   = {'03_bode_surge', '04_bode_yaw'};
 
+% One 2x2 figure: surge on the left, yaw on the right; magnitude on top,
+% phase on the bottom.
+figure('Position', [100 100 1100 620]);
 for k = 1:2
   [mag, ph] = bode(plants{k}, w);
   magdB = 20*log10(squeeze(mag));  ph = squeeze(ph);
@@ -118,19 +120,18 @@ for k = 1:2
   fprintf('%s: corner %.4f rad/s, |G| = %.1f dB, phase = %.0f deg\n', ...
           names{k}, wc, 20*log10(magc), phc);
 
-  figure;
-  subplot(2,1,1); semilogx(w, magdB, 'LineWidth', 2); hold on; grid on;
+  subplot(2,2,k); semilogx(w, magdB, 'LineWidth', 2); hold on; grid on;
   yl = ylim; plot([wc wc], yl, 'r--');
   ylabel(['Magnitude ' units{k}]);
-  title(sprintf('Bode plot: %s (corner \\omega_c = %.3f rad/s)', names{k}, wc));
+  title(sprintf('%s (corner \\omega_c = %.3f rad/s)', names{k}, wc));
   legend('|G(j\omega)|', '\omega_c', 'Location', 'southwest');
 
-  subplot(2,1,2); semilogx(w, ph, 'LineWidth', 2); hold on; grid on;
+  subplot(2,2,k+2); semilogx(w, ph, 'LineWidth', 2); hold on; grid on;
   plot([wc wc], [-180 -90], 'r--'); plot(wc, phc, 'ro', 'MarkerFaceColor', 'r');
   ylim([-190 -80]); ylabel('Phase [deg]'); xlabel('Frequency \omega [rad/s]');
   legend('\angle G(j\omega)', '\omega_c', '-135^\circ at corner', 'Location', 'southwest');
-  save_fig(gcf, figdir, files{k});
 end
+save_fig(gcf, figdir, '03_bode_surge_yaw');
 
 
 %% 6. Parameter estimation write-up
