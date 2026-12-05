@@ -41,6 +41,7 @@ m = p.m;  d = p.d;  F_dist = p.F_dist;  F_max = p.F_max;
 %% 0. Specs and controllers (edit these, not the code below)
 spec.r          = 5;          % [m]   position step command used for the checks
 spec.OS_max     = 10;         % [%]   overshoot
+spec.rise_max   = 5;          % [s]   10-90% rise time (added after Design A was chosen, see report)
 spec.ts5_max    = 15;         % [s]   5% settling time
 spec.PM_min     = 60;         % [deg] phase margin of the loop gain
 spec.F_max      = F_max;      % [N]   peak thrust must stay below the engine limit
@@ -164,6 +165,7 @@ iOS = 1; iTr = 2; iTs2 = 3; iTs5 = 4; iPM = 5; iF = 6; iDp = 7; iR5 = 8; iR2 = 9
 Kp = gains(iA,1);  Ki = gains(iA,2);  Kd = gains(iA,3);
 checks = {                                   % label | value | limit | rule
   'Overshoot [%]',            R(iA,iOS), spec.OS_max,   '<'
+  'Rise time 10-90% [s]',     R(iA,iTr), spec.rise_max, '<'
   '5% settling time [s]',     R(iA,iTs5), spec.ts5_max, '<'
   'Phase margin [deg]',       R(iA,iPM), spec.PM_min,   '>'
   'Peak thrust [N]',          R(iA,iF),  spec.F_max,    '<'
@@ -182,7 +184,7 @@ fprintf('\nReported (not graded unless you set spec.t_recover):\n');
 fprintf('  Disturbance %g N: peak %.3f m at t = %.1f s\n', F_dist, R(iA,iDp), R(iA,iTp));
 fprintf('  Back within 5 cm after %.0f s, within 2 cm after %.0f s\n', R(iA,iR5), R(iA,iR2));
 fprintf('  2%% settling of the 5 m step: %.1f s (the slow pole at -%.4f leaves a tail)\n', R(iA,iTs2), a);
-fprintf('  Rise time (10-90%%): %.1f s, gain crossover %.3f rad/s\n', R(iA,iTr), R(iA,iWc));
+fprintf('  Gain crossover %.3f rad/s (rise time is graded in the spec table above)\n', R(iA,iWc));
 fprintf('  Peak thrust is the first value, Kp*r = %.0f N. Largest unsaturated step: %.2f m\n', Kp*r, F_max/Kp);
 if ~isnan(spec.t_recover)
   if R(iA,iR5) <= spec.t_recover, tag = 'PASS'; else, tag = 'FAIL'; n_fail = n_fail + 1; end
@@ -200,13 +202,13 @@ for k = 1:nC
 end
 fprintf('(Inf means it did not settle / recover within the %g s window.)\n\n', t(end));
 
-labels = {'overshoot', '5% settling', 'phase margin', 'peak thrust', 'disturbance peak'};
-fprintf('--- Spec count (needs: OS < %g %%, Ts5 < %g s, PM > %g deg, peak F < F_max, dist peak < %g m) ---\n', ...
-        spec.OS_max, spec.ts5_max, spec.PM_min, spec.dist_max);
+labels = {'overshoot', 'rise time', '5% settling', 'phase margin', 'peak thrust', 'disturbance peak'};
+fprintf('--- Spec count (needs: OS < %g %%, rise < %g s, Ts5 < %g s, PM > %g deg, peak F < F_max, dist peak < %g m) ---\n', ...
+        spec.OS_max, spec.rise_max, spec.ts5_max, spec.PM_min, spec.dist_max);
 for k = 1:nC
-  ok = [R(k,iOS) < spec.OS_max, R(k,iTs5) < spec.ts5_max, R(k,iPM) > spec.PM_min, ...
+  ok = [R(k,iOS) < spec.OS_max, R(k,iTr) < spec.rise_max, R(k,iTs5) < spec.ts5_max, R(k,iPM) > spec.PM_min, ...
         R(k,iF) < spec.F_max,   R(k,iDp) < spec.dist_max];
-  fprintf('%-15s meets %d of 5.  Fails: %s\n', names{k}, sum(ok), strjoin(labels(~ok), ', '));
+  fprintf('%-15s meets %d of %d.  Fails: %s\n', names{k}, sum(ok), numel(ok), strjoin(labels(~ok), ', '));
 end
 
 % 3c. Steady-state offset under the constant disturbance (final value theorem):
@@ -266,9 +268,15 @@ figure('Name', 'Command step');
 try, set(gcf, 'Theme', 'light'); catch, end   % keep exported figures light in MATLAB's dark theme
 h1 = plot(t, Y(:,iA), 'LineWidth', 1.5); hold on; xlim([0 40]);
 ref_line(r); ref_line(1.05*r); ref_line(0.95*r);
+% Rise-time markers: first times the response reaches 10% and 90% of r
+t10 = t(find(Y(:,iA) >= 0.1*r, 1));   t90 = t(find(Y(:,iA) >= 0.9*r, 1));
+h1b = plot([t10 t90], [0.1*r 0.9*r], 'ko', 'MarkerFaceColor', 'k');
+xline(t10, ':k'); xline(t90, ':k');
+text(t90 + 0.5, 0.5*r, sprintf('t_{10} = %.2f s\nt_{90} = %.2f s\nrise time = %.2f s', t10, t90, t90 - t10), ...
+     'Color', 'k', 'VerticalAlignment', 'middle');
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
-title(sprintf('%g m command: overshoot %.1f %%, 5%% settling %.1f s', r, R(iA,iOS), R(iA,iTs5)));
-legend(h1, sprintf('PID: Kp = %g, Ki = %g, Kd = %g', Kp, Ki, Kd), 'Location', 'southeast');
+title(sprintf('%g m command: overshoot %.1f %%, rise %.1f s, 5%% settling %.1f s', r, R(iA,iOS), R(iA,iTr), R(iA,iTs5)));
+legend([h1 h1b], sprintf('PID: Kp = %g, Ki = %g, Kd = %g', Kp, Ki, Kd), '10% and 90% points', 'Location', 'southeast');
 print(fullfile(figdir, 'A1_step_response.png'), '-dpng', '-r150');
 
 figure('Name', 'Thrust');
@@ -317,11 +325,17 @@ for k = setdiff(1:nC, iP)
   if k == iPD, ls = '--'; lg = 'PD (reference)'; else, ls = '-'; lg = names{k}; end
   hB1(end+1) = plot(t, Y(:,k), ls, 'Color', cols(k,:), 'LineWidth', 1.5); hold on; %#ok<SAGROW>
   lgB1{end+1} = lg; %#ok<SAGROW>
+  % 10% and 90% points, colored like the curve
+  j10 = find(Y(:,k) >= 0.1*r, 1);   j90 = find(Y(:,k) >= 0.9*r, 1);
+  if ~isempty(j10) && ~isempty(j90) && t(j90) <= 150
+    plot(t([j10 j90]), Y([j10 j90], k), 'o', 'Color', cols(k,:), 'MarkerFaceColor', cols(k,:), ...
+         'HandleVisibility', 'off');
+  end
 end
 xlim([0 150]);
 ref_line(r);
 xlabel('Time [s]'); ylabel('Position x [m]'); grid on;
-title(sprintf('%g m position command, linear model', r));
+title(sprintf('%g m position command, linear model (dots: 10%% and 90%% points)', r));
 legend(hB1, lgB1, 'Location', 'southeast');
 print(fullfile(figdir, 'B1_step_compare.png'), '-dpng', '-r150');
 

@@ -158,6 +158,41 @@ xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
 title(sprintf('Closed loop: PD offset d/K_p = %.1f deg, PID removes it', d_val/Kp));
 print(fullfile(figdir, '07_disturbance_open_vs_closed.png'), '-dpng', '-r150');
 
+%% 5b. PD vs PI vs PID on heading (same Kp, Ki, Kd; ideal sensor F = 1)
+% PI is the PID without its D-term, acting on the error: u = (Kp + Ki/s)(r - y).
+% Routh on T s^3 + s^2 + K*Kp s + K*Ki: stable only for Ki < Kp/T.
+K_PI = Kp + Ki/s;
+fprintf('PI : Kp = %.3f, Ki = %.3f  (Routh limit on Ki without D: %.3f)\n', Kp, Ki, Kp/T);
+if Ki >= Kp/T, error('PI is unstable with these gains: need Ki < Kp/T.'); end
+ctrl = {'PD', K_PD, K2_PD;  'PI', K_PI, K_PI;  'PID', K_PID, K2_PID};   % name | K(s) | K2(s)
+nc = size(ctrl, 1);
+t_c = linspace(0, 80, 8001)';
+y_ref = zeros(numel(t_c), nc);  y_dst = y_ref;  lab_r = cell(1, nc);  lab_d = lab_r;
+fprintf('%-5s %8s %8s %8s %12s %14s\n', 'ctrl', 'OS[%]', 'Ts[s]', 'PM[deg]', 'dist pk[deg]', 'offset[deg]');
+for i = 1:nc
+  Kf = ctrl{i,2};  Kb = ctrl{i,3};
+  y_ref(:, i) = r_val * step(minreal(Kf * feedback(G, Kb)), t_c);     % theta/r
+  y_dst(:, i) = d_val * step(minreal(feedback(G, Kb)), t_c);          % theta/d
+  mi = step_metrics(t_c, y_ref(:, i), r_val);
+  [~, PMi] = margin(Kb * G);
+  fprintf('%-5s %8.1f %8.1f %8.1f %12.2f %14.3f\n', ctrl{i,1}, mi.overshoot_pct, mi.settling_time, ...
+          PMi, max(abs(y_dst(:, i))), y_dst(end, i));
+  lab_r{i} = sprintf('%s (OS %.1f%%, Ts %.1f s)', ctrl{i,1}, mi.overshoot_pct, mi.settling_time);
+  lab_d{i} = sprintf('%s (offset %.2f deg)', ctrl{i,1}, y_dst(end, i));
+end
+fprintf('\n');
+
+figure('Name', 'PD vs PI vs PID', 'Position', [100 100 950 400]);
+subplot(1,2,1); plot(t_c, y_ref, 'LineWidth', 1.5); hold on; ref_line(r_val); grid on;
+legend(lab_r{:}, 'Location', 'southeast'); xlim([0 40]);
+xlabel('Time [s]'); ylabel('Heading \theta [deg]');
+title(sprintf('%g deg heading step', r_val));
+subplot(1,2,2); plot(t_c, y_dst, 'LineWidth', 1.5); hold on; ref_line(d_val/Kp); grid on;
+legend(lab_d{:}, 'Location', 'northeast');
+xlabel('Time [s]'); ylabel('Heading error \theta [deg]');
+title(sprintf('%g deg disturbance (dashed: d/K_p)', d_val));
+print(fullfile(figdir, '10_pd_pi_pid_compare.png'), '-dpng', '-r150');
+
 %% 6. Sensor filter effect on response speed (step response)
 nt = numel(tau_list);
 cols = lines(nt);
