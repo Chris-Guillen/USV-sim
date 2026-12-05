@@ -1,6 +1,6 @@
 function draw_heading_diagrams(figdir)
 %DRAW_HEADING_DIAGRAMS  Clean block diagrams for the heading-control section.
-%   Generates 4 diagrams that match the system simulated in andy_heading.m.
+%   Generates 5 diagrams that match the system simulated in andy_heading.m.
 %   Figure text uses the report notation: theta heading, psi rudder,
 %   r reference, d disturbance, n noise (andy_heading.m code calls them y, u).
 %     1. Open loop: psi (+ d) -> Nomoto yaw rate K/(Ts+1) -> 1/s -> heading theta
@@ -9,6 +9,8 @@ function draw_heading_diagrams(figdir)
 %     4. Closed loop PID, 2-DOF: psi = K(s)*r - K2(s)*theta, with
 %        K(s) = Kp + Ki/s and K2(s) = Kp + Ki/s + Kd*s/(Tn*s+1)
 %        (K_PID and K2_PID in andy_heading.m)
+%     5. Closed loop PI: psi = (Kp + Ki/s)(r - theta), i.e. the PID without
+%        its D-term (K_PI in andy_heading.m section 5b)
 %
 %   The function is robust to unwritable directories: if figdir cannot be
 %   created or written to, it falls back to the system temp directory.
@@ -31,7 +33,8 @@ figdir = resolve_writable_dir(figdir);
 names = {'00a_bd_open_loop.png', ...
          '00b_bd_closed_pd.png', ...
          '00c_bd_closed_pd_filter.png', ...
-         '00d_bd_closed_pid.png'};
+         '00d_bd_closed_pid.png', ...
+         '00e_bd_closed_pi.png'};
 
 fig_w = 1300;
 fig_h = 760;
@@ -50,6 +53,7 @@ for k = 1:numel(names)
         case 2, diagram_closed_pd();
         case 3, diagram_closed_pd_filter();
         case 4, diagram_closed_pid();
+        case 5, diagram_closed_pi();
     end
 
     axis(ax, 'normal');
@@ -187,11 +191,10 @@ function forward_path_2dof(fwd_label, fwd_w, fwd_name)
         'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
 
     % Plant
-    arrow(5.75, 3, 7.0, 3);
-    box(8.75, 3, 3.5, 1.5, '$G(s)=\frac{K}{s(Ts+1)}$');
+    plant_split();
 
     % Measurement tap and output
-    line_only([10.5 13.0], [3 3]);
+    line_only([11.3 13.0], [3 3]);
     dot(13.0, 3);
     arrow(13.0, 3, 14.4, 3);
     text(15.0, 3.0, '$\theta$', 'FontSize', 13, ...
@@ -214,7 +217,7 @@ function diagram_closed_pd()
 
     % Legend
     draw_legend_box(8, -0.7, 14.6, 0.65, ...
-        'r: reference heading   |   \theta: heading   |   \psi: rudder   |   d: disturbance   |   K_2(s): PD on the measurement');
+        'r: reference heading   |   \theta: heading   |   d\theta/dt: yaw rate   |   \psi: rudder   |   d: disturbance   |   K_2(s): PD on the measurement');
 
     % Equations
     text(0.0, -1.8, '$\psi = K_p\,r - K_2(s)\,\theta: \quad \frac{\Theta(s)}{R(s)}=\frac{K_p\,G(s)}{1+K_2(s)G(s)}, \;\; \frac{\Theta(s)}{D(s)}=\frac{G(s)}{1+K_2(s)G(s)}$', ...
@@ -257,7 +260,7 @@ function diagram_closed_pd_filter()
 
     % Legend
     draw_legend_box(8, -2.2, 14.6, 0.65, ...
-        'r: reference   |   \theta: heading   |   n: noise   |   \theta_{meas}: measured   |   F(s): compass filter   |   K_2(s): PD on measurement');
+        'r: reference   |   \theta: heading   |   d\theta/dt: yaw rate   |   \psi: rudder   |   n: noise   |   \theta_{meas}: measured   |   F(s): compass filter   |   K_2(s): PD');
 
     % Equations
     text(0.0, -3.2, '$\frac{\Theta(s)}{R(s)}=\frac{K_p\,G(s)}{1+K_2(s)F(s)G(s)}, \;\; \frac{\Theta(s)}{D(s)}=\frac{G(s)}{1+K_2(s)F(s)G(s)}$', ...
@@ -284,7 +287,7 @@ function diagram_closed_pid()
 
     % Legend
     draw_legend_box(8, -0.7, 14.6, 0.65, ...
-        'r: reference heading   |   \theta: heading   |   \psi: rudder   |   d: disturbance   |   K(s), K_2(s): PID split over the two paths');
+        'r: reference heading   |   \theta: heading   |   d\theta/dt: yaw rate   |   \psi: rudder   |   d: disturbance   |   K(s), K_2(s): PID split over the two paths');
 
     % Equations
     text(0.0, -1.8, '$\psi = K(s)\,r - K_2(s)\,\theta: \quad \frac{\Theta(s)}{R(s)}=\frac{K(s)\,G(s)}{1+K_2(s)G(s)}, \;\; \frac{\Theta(s)}{D(s)}=\frac{G(s)}{1+K_2(s)G(s)}$', ...
@@ -293,6 +296,88 @@ function diagram_closed_pid()
         'FontSize', 10, 'Color', 'k', 'Interpreter', 'latex');
     text(0.0, -3.9, '$K(s)$ and $K_2(s)$ share $K_p+\frac{K_i}{s}$, so $\frac{\Theta(s)}{R(s)} \to 1$ at DC; the D-term acts on the measurement only.', ...
         'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
+end
+
+%% ================================================================ DIAGRAM 5
+% PI acts on the error, so it is an ordinary unity-feedback loop:
+%   r -> (+/-) -> e -> C(s) = Kp + Ki/s -> psi -> (+ d) -> G(s) -> theta
+function diagram_closed_pi()
+    text(8, 6.0, 'Closed loop: PI on the error (PID without the D-term)', ...
+        'FontSize', 15, 'FontWeight', 'bold', ...
+        'HorizontalAlignment', 'center', 'Color', 'k');
+
+    % Reference and error summing junction (unity feedback from below)
+    text(0.0, 3.0, '$r$', 'FontSize', 13, 'HorizontalAlignment', 'center', ...
+        'Color', 'k', 'Interpreter', 'latex');
+    arrow(0.4, 3, 1.05, 3);
+    sumj(1.4, 3);
+    text(0.75, 3.55, '+', 'FontSize', 12, 'Color', 'k');
+    text(1.75, 2.25, '-', 'FontSize', 16, 'Color', 'k');
+
+    % Error -> PI controller
+    arrow(1.75, 3, 2.7, 3);
+    text(2.2, 3.5, '$e$', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+    box(3.5, 3, 1.6, 1.3, '$K_p+\frac{K_i}{s}$');
+    text(3.5, 3.95, '$C(s)$', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Rudder command
+    arrow(4.3, 3, 5.05, 3);
+    text(4.65, 3.5, '$\psi$', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Disturbance summing junction
+    sumj(5.4, 3);
+    text(4.85, 3.55, '+', 'FontSize', 12, 'Color', 'k');
+    text(5.85, 3.95, '+', 'FontSize', 12, 'Color', 'k');
+    arrow(5.4, 5.0, 5.4, 3.35);
+    text(5.4, 5.35, '$d$  (wind/current)', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Plant
+    plant_split();
+
+    % Measurement tap and output
+    line_only([11.3 13.0], [3 3]);
+    dot(13.0, 3);
+    arrow(13.0, 3, 14.4, 3);
+    text(15.0, 3.0, '$\theta$', 'FontSize', 13, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+
+    % Unity feedback (ideal sensor)
+    line_only([13.0 13.0], [3 1]);
+    line_only([13.0 1.4], [1 1]);
+    arrow(1.4, 1, 1.4, 2.65);
+
+    % Legend
+    draw_legend_box(8, -0.7, 14.6, 0.65, ...
+        'r: reference heading   |   e: heading error   |   \theta: heading   |   d\theta/dt: yaw rate   |   \psi: rudder   |   d: disturbance   |   C(s): PI');
+
+    % Equations
+    text(0.0, -1.8, '$\psi = C(s)\,(r-\theta): \quad \frac{\Theta(s)}{R(s)}=\frac{C(s)\,G(s)}{1+C(s)G(s)}, \;\; \frac{\Theta(s)}{D(s)}=\frac{G(s)}{1+C(s)G(s)}$', ...
+        'FontSize', 10.5, 'Color', 'k', 'Interpreter', 'latex');
+    text(0.0, -3.0, 'Characteristic equation $T s^3 + s^2 + K K_p s + K K_i = 0$: stable only for $K_i < K_p/T$ (Routh).', ...
+        'FontSize', 10, 'Color', 'k', 'Interpreter', 'latex');
+    text(0.0, -3.9, 'Same as the PID diagram with $K_d = 0$: then $K(s) = K_2(s) = C(s)$ and the 2-DOF loop reduces to error feedback.', ...
+        'FontSize', 9.5, 'Color', 'k', 'Interpreter', 'latex');
+end
+
+%% ===================================================== SHARED PLANT (G = K/(s(Ts+1)))
+% Plant drawn as Nomoto yaw-rate dynamics then the integrator, so the yaw
+% rate theta-dot is visible; the dashed box marks G(s) used in the equations.
+%   psi + d -> K/(Ts+1) -> theta_dot -> 1/s -> theta     (spans x = 5.75 .. 11.3)
+function plant_split()
+    rectangle('Position', [6.35, 1.95, 5.2, 2.1], 'LineStyle', '--', ...
+        'LineWidth', 1.0, 'EdgeColor', [0.4 0.4 0.4]);
+    text(8.95, 4.35, '$G(s)=\frac{K}{s(Ts+1)}$', 'FontSize', 10.5, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+    arrow(5.75, 3, 6.6, 3);
+    box(7.6, 3, 2.0, 1.5, '$\frac{K}{Ts+1}$');
+    arrow(8.6, 3, 9.9, 3);
+    text(9.25, 3.5, '$\dot{\theta}$', 'FontSize', 11, ...
+        'HorizontalAlignment', 'center', 'Color', 'k', 'Interpreter', 'latex');
+    box(10.6, 3, 1.4, 1.5, '$\frac{1}{s}$');
 end
 
 %% ================================================================ HELPERS
