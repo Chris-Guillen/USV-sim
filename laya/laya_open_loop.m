@@ -54,6 +54,7 @@ disp('Theta/psi ='); G_psi
 % Both plants: pole at s = 0 (integrator: position/heading keep growing)
 % plus one real stable pole that sets how fast velocity/turn rate settle.
 fprintf('Surge poles: %s   zeros: %s\n', mat2str(pole(G_x)', 4), mat2str(zero(G_x)'));
+fprintf('Velocity poles: %s   zeros: %s\n', mat2str(pole(G_v)', 4), mat2str(zero(G_v)'));   % <-- add this
 fprintf('Yaw poles:   %s   zeros: %s\n', mat2str(pole(G_psi)', 4), mat2str(zero(G_psi)'));
 fprintf('Hand check: -d/m = %.4f 1/s, -1/T = %.4f 1/s\n', -p.d/p.m, -1/p.T_yaw);
 fprintf('Time constants: surge m/d = %.1f s, yaw T = %.1f s\n', p.m/p.d, p.T_yaw);
